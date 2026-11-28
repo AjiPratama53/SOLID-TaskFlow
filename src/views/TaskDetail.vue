@@ -171,6 +171,7 @@
                 v-for="subtask in task.subtasks"
                 :key="subtask.id"
                 v-bind="subtask"
+                @updated="loadTask"
               />
             </div>
           </div>
@@ -179,29 +180,41 @@
           <div v-if="isOwner" class="flex flex-col gap-2">
             <!-- Verify -->
             <v-btn
-              v-if="task.userId && task?.status === 'pending_approval'"
+              v-if="
+                task.userId &&
+                activeSubmission?.status === 'pending_approval' &&
+                task?.status === 'pending_approval'
+              "
               class="bg-yellow-600 text-yellow-50"
               elevation="0"
               prepend-icon="mdi-check-circle-outline"
-              @click="$router.push(`/submissions/${activeSubmission?.id}`)"
+              @click="$router.push(`/submissions/${activeSubmission.id}`)"
               >Verifikasi</v-btn
             >
 
             <!-- Review -->
             <v-btn
-              v-if="task.userId && task?.status === 'completed'"
+              v-if="
+                task.userId &&
+                activeSubmission?.status === 'accepted' &&
+                task?.status === 'completed'
+              "
               class="bg-green-600 text-green-50"
               elevation="0"
               prepend-icon="mdi-file-document-check-outline"
-              @click="$router.push(`/submissions/${activeSubmission?.id}`)"
+              @click="$router.push(`/submissions/${activeSubmission.id}`)"
               >Review</v-btn
             >
 
-            <div class="flex gap-2 w-full">
+            <div v-if="task && isOwner" class="flex gap-2 w-full">
               <!-- Cancel -->
               <v-btn
                 v-if="
-                  task?.status === 'proposed' || task?.status === 'in_progress'
+                  (task.status === 'proposed' ||
+                    task.status === 'in_progress') &&
+                  task.subtasks.every(
+                    (subtask) => subtask.status !== 'pending_approval',
+                  )
                 "
                 id="cancel-task"
                 class="flex flex-1 bg-red-200 text-red-800"
@@ -223,7 +236,7 @@
                 elevation="0"
                 prepend-icon="mdi-account-plus-outline"
                 >Delegasikan
-                <DelegateDialog />
+                <DelegateDialog :task-id="task.id" @updated="loadTask" />
               </v-btn>
 
               <!-- Altenate -->
@@ -234,8 +247,10 @@
                 prepend-icon="mdi-swap-horizontal"
                 >Alihkan
                 <DelegateDialog
+                  :task-id="task.id"
                   is-alternate
                   :current-executor="users.getUser(task.userId)"
+                  @updated="loadTask"
                 />
               </v-btn>
             </div>
@@ -279,6 +294,7 @@ import type { User } from "@/schemas/user";
 import { api } from "@/services/api";
 import { sessionInfo } from "@/services/auth";
 import { useSubmissionsStore } from "@/stores/submissions";
+import { useTasksStore } from "@/stores/tasks";
 import { useUsersStore } from "@/stores/users";
 import { formatDate } from "@/utils/formatDateTime";
 import { statusColorClasses } from "@/utils/statusColorClasses";
@@ -308,7 +324,8 @@ const statusColor = ref<keyof typeof statusColorClasses>(
 const statusClasses = ref(statusColorClasses[statusColor.value]);
 
 const users = useUsersStore();
-const submissionsStore = useSubmissionsStore();
+const tasks = useTasksStore();
+const submissions = useSubmissionsStore();
 
 const proposer = ref<User>();
 const isOwner = ref(false);
@@ -332,10 +349,17 @@ async function loadTask() {
       return;
     }
 
-    activeSubmission.value =
-      loadedTask.submissions.find(
+    if (loadedTask.status === "pending_approval") {
+      activeSubmission.value = loadedTask.submissions.find(
         (submission) => submission.status === "pending_approval",
-      ) ?? loadedTask.submissions[loadedTask.submissions.length - 1];
+      );
+    } else if (loadedTask.status === "completed") {
+      activeSubmission.value = loadedTask.submissions.find(
+        (submission) => submission.status === "accepted",
+      );
+    } else {
+      activeSubmission.value = undefined;
+    }
 
     const currentWebId = sessionInfo().webId;
     proposer.value = users.getUser(loadedTask.proposerId);
@@ -380,7 +404,7 @@ async function handleSubmitSubmission(payload: {
       links: payload.links,
     };
 
-    await submissionsStore.postSubmission(task.value.id, newSubmission);
+    await submissions.postSubmission(task.value.id, newSubmission);
     await loadTask();
   } catch (err) {
     error.value =
@@ -391,12 +415,48 @@ async function handleSubmitSubmission(payload: {
   }
 }
 
-function handleAcceptTask() {
-  alert("Penugasan diterima");
+async function handleAcceptTask() {
+  if (!task.value) return;
+  const currentWebId = sessionInfo().webId;
+  if (!currentWebId) {
+    error.value = "Sesi Solid tidak aktif.";
+    return;
+  }
+
+  error.value = null;
+  isLoading.value = true;
+
+  try {
+    await tasks.delegateTask(task.value.id, currentWebId);
+    await loadTask();
+  } catch (err) {
+    error.value =
+      err instanceof Error
+        ? err.message
+        : "Gagal menerima penugasan di Solid Pod.";
+    isLoading.value = false;
+  }
 }
 
-function handleCancelTask() {
-  alert("Penugasan dibatalkan");
+async function handleCancelTask() {
+  if (!task.value) return;
+
+  error.value = null;
+  isLoading.value = true;
+
+  try {
+    await tasks.cancelTask(task.value.id);
+    await task.value.subtasks.forEach(async (subtask) => {
+      await api.task.cancel(subtask.id);
+    });
+    await loadTask();
+  } catch (err) {
+    error.value =
+      err instanceof Error
+        ? err.message
+        : "Gagal membatalkan tugas di Solid Pod.";
+    isLoading.value = false;
+  }
 }
 
 watch(taskId, () => {

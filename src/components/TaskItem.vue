@@ -46,7 +46,7 @@
       <div v-if="isOwner" class="flex gap-1 items-center">
         <!-- colleagues -->
         <card
-          v-if="userId"
+          v-if="userId && !isOwner"
           :class="[
             'flex pl-1 pr-4 py-1 rounded-4xl',
             statusClasses.background200,
@@ -67,7 +67,7 @@
           elevation="0"
           rounded
           >Delegasikan
-          <DelegateDialog />
+          <DelegateDialog :task-id="props.id" />
         </v-btn>
 
         <!-- Alternate -->
@@ -79,6 +79,7 @@
           rounded
           >Alihkan
           <DelegateDialog
+            :task-id="props.id"
             is-alternate
             :current-executor="users.getUser(userId)"
           />
@@ -86,7 +87,11 @@
 
         <!-- Verify -->
         <v-btn
-          v-if="userId && activeSubmission && props.status === 'pending_approval'"
+          v-if="
+            userId &&
+            activeSubmission?.status === 'pending_approval' &&
+            props.status === 'pending_approval'
+          "
           prepend-icon="mdi-check-circle-outline"
           class="bg-yellow-600 text-yellow-50"
           elevation="0"
@@ -97,7 +102,11 @@
 
         <!-- Review -->
         <v-btn
-          v-if="userId && activeSubmission && props.status === 'completed'"
+          v-if="
+            userId &&
+            activeSubmission?.status === 'accepted' &&
+            props.status === 'completed'
+          "
           prepend-icon="mdi-file-document-check-outline"
           class="bg-green-600 text-green-50"
           elevation="0"
@@ -123,14 +132,15 @@ import UserItem from "./UserItem.vue";
 import DelegateDialog from "./DelegateDialog.vue";
 import { sessionInfo } from "@/services/auth";
 import { useUsersStore } from "@/stores/users.ts";
+import { computed } from "vue";
 
 const props = defineProps<TaskItem>();
 
 const users = useUsersStore();
 
-const isOwner = props.proposerId === sessionInfo().webId;
+const isOwner = computed(() => props.proposerId === sessionInfo().webId);
 
-const statusMessage = taskStatusMessage[props.status];
-const statusColor = taskStatusColor[props.status];
-const statusClasses = statusColorClasses[statusColor];
+const statusMessage = computed(() => taskStatusMessage[props.status]);
+const statusColor = computed(() => taskStatusColor[props.status]);
+const statusClasses = computed(() => statusColorClasses[statusColor.value]);
 </script>

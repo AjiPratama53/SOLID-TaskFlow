@@ -58,6 +58,46 @@ export const useSubmissionsStore = defineStore("submissions", () => {
     }
   }
 
+  async function acceptSubmission(
+    id: string,
+    comment?: string,
+  ): Promise<Submission | null> {
+    isSubmitting.value = true;
+    error.value = null;
+
+    try {
+      return await api.submission.accept(id, comment);
+    } catch (err) {
+      error.value =
+        err instanceof Error
+          ? err.message
+          : "Gagal menerima pengumpulan di Solid Pod.";
+      throw err;
+    } finally {
+      isSubmitting.value = false;
+    }
+  }
+
+  async function rejectSubmission(
+    id: string,
+    comment: string,
+  ): Promise<Submission | null> {
+    isSubmitting.value = true;
+    error.value = null;
+
+    try {
+      return await api.submission.reject(id, comment);
+    } catch (err) {
+      error.value =
+        err instanceof Error
+          ? err.message
+          : "Gagal menolak pengumpulan di Solid Pod.";
+      throw err;
+    } finally {
+      isSubmitting.value = false;
+    }
+  }
+
   return {
     error,
     isLoading,
@@ -66,5 +106,7 @@ export const useSubmissionsStore = defineStore("submissions", () => {
     getSubmissions,
     fetchSubmissions,
     postSubmission,
+    acceptSubmission,
+    rejectSubmission,
   };
 });

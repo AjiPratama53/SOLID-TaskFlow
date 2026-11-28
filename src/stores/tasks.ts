@@ -137,6 +137,51 @@ export const useTasksStore = defineStore("tasks", () => {
     }
   }
 
+  async function delegateTask(id: string, executorWebId: string) {
+    error.value = null;
+    try {
+      const updated = await api.task.delegate(id, executorWebId);
+      await fetchTasks({});
+      return updated;
+    } catch (err) {
+      error.value =
+        err instanceof Error
+          ? err.message
+          : "Gagal mendelegasikan tugas di Solid Pod.";
+      throw err;
+    }
+  }
+
+  async function publishTask(id: string, colleagueWebIds: string[]) {
+    error.value = null;
+    try {
+      const updated = await api.task.publish(id, colleagueWebIds);
+      await fetchTasks({});
+      return updated;
+    } catch (err) {
+      error.value =
+        err instanceof Error
+          ? err.message
+          : "Gagal mempublikasikan tugas di Solid Pod.";
+      throw err;
+    }
+  }
+
+  async function cancelTask(id: string) {
+    error.value = null;
+    try {
+      const updated = await api.task.cancel(id);
+      await fetchTasks({});
+      return updated;
+    } catch (err) {
+      error.value =
+        err instanceof Error
+          ? err.message
+          : "Gagal membatalkan tugas di Solid Pod.";
+      throw err;
+    }
+  }
+
   return {
     getTasks,
     getIncomingTasks,
@@ -150,5 +195,8 @@ export const useTasksStore = defineStore("tasks", () => {
     fetchNoDeadlineTasks,
     postTask,
     editTask,
+    delegateTask,
+    publishTask,
+    cancelTask,
   };
 });

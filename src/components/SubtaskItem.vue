@@ -33,17 +33,14 @@
       </div>
 
       <!-- detail & action -->
-      <div class="flex gap-1 items-center">
+      <div v-if="isOwner" class="flex gap-1 items-center">
         <!-- colleagues -->
         <card
-          v-if="userId"
+          v-if="userId && !isOwner"
           class="flex bg-white pl-1 pr-4 py-1 rounded-4xl"
           elevation="0"
         >
-          <UserItem
-            v-if="userId"
-            v-bind="users.getUser(userId) ?? { id: '', name: '' }"
-          />
+          <UserItem v-bind="users.getUser(userId) ?? { id: '', name: '' }" />
         </card>
 
         <!-- Delegate -->
@@ -54,7 +51,7 @@
           elevation="0"
           rounded
           >Delegasikan
-          <DelegateDialog />
+          <DelegateDialog :task-id="props.id" @updated="$emit('updated')" />
         </v-btn>
 
         <!-- Alternate -->
@@ -65,12 +62,20 @@
           elevation="0"
           rounded
           >Alihkan
-          <DelegateDialog is-alternate />
+          <DelegateDialog
+            :task-id="props.id"
+            is-alternate
+            :current-executor="userId ? users.getUser(userId) : undefined"
+            @updated="$emit('updated')"
+          />
         </v-btn>
 
         <!-- Verify -->
         <v-btn
-          v-if="props.activeSubmission && status === 'pending_approval'"
+          v-if="
+            props.activeSubmission?.status === 'pending_approval' &&
+            status === 'pending_approval'
+          "
           prepend-icon="mdi-check-circle-outline"
           class="bg-yellow-600 text-yellow-50"
           elevation="0"
@@ -81,7 +86,10 @@
 
         <!-- Review -->
         <v-btn
-          v-if="props.activeSubmission && status === 'completed'"
+          v-if="
+            props.activeSubmission?.status === 'accepted' &&
+            status === 'completed'
+          "
           prepend-icon="mdi-file-document-check-outline"
           class="bg-green-600 text-green-50"
           elevation="0"
@@ -105,11 +113,17 @@ import { statusColorClasses } from "@/utils/statusColorClasses";
 import DelegateDialog from "./DelegateDialog.vue";
 import UserItem from "./UserItem.vue";
 import { useUsersStore } from "@/stores/users.ts";
+import { computed } from "vue";
+import { sessionInfo } from "@/services/auth.ts";
 
 const props = defineProps<TaskItem>();
-const statusMessage = taskStatusMessage[props.status];
-const statusColor = taskStatusColor[props.status];
-const statusClasses = statusColorClasses[statusColor];
+defineEmits<{ updated: [] }>();
+
+const isOwner = computed(() => props.proposerId === sessionInfo().webId);
+
+const statusMessage = computed(() => taskStatusMessage[props.status]);
+const statusColor = computed(() => taskStatusColor[props.status]);
+const statusClasses = computed(() => statusColorClasses[statusColor.value]);
 
 const users = useUsersStore();
 </script>

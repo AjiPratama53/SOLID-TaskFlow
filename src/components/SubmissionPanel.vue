@@ -135,7 +135,7 @@
         <div class="flex flex-col gap-4 w-full">
           <!-- Submissions - content -->
           <SubmissionItem
-            v-for="submission in submissions"
+            v-for="submission in [...submissions].reverse()"
             :key="submission.id"
             v-bind="submission"
           />

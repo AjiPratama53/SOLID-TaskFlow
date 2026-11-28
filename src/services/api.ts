@@ -15,11 +15,15 @@ import type { SolidUserProfile } from "@/schemas/session";
 
 import { getAuthedFetch, sessionInfo } from "@/services/auth";
 import {
+  cancelTaskOnPod,
   createSubmissionOnPod,
   createTaskOnPod,
+  delegateTaskOnPod,
   listTaskItemsFromPod,
+  publishTaskOnPod,
   readSubmissionFromPod,
   readTaskFromPod,
+  updateSubmissionStatusOnPod,
   updateTaskOnPod,
 } from "@/services/podService";
 import {
@@ -218,6 +222,21 @@ export const api = {
     patch: async (id: string, task: InputTask): Promise<Task | null> => {
       return updateTaskOnPod(id, task);
     },
+    delegate: async (
+      id: string,
+      executorWebId: string,
+    ): Promise<Task | null> => {
+      return delegateTaskOnPod(id, executorWebId);
+    },
+    publish: async (
+      id: string,
+      colleagueWebIds: string[],
+    ): Promise<Task | null> => {
+      return publishTaskOnPod(id, colleagueWebIds);
+    },
+    cancel: async (id: string): Promise<Task | null> => {
+      return cancelTaskOnPod(id);
+    },
   },
 
   submission: {
@@ -251,6 +270,18 @@ export const api = {
       submission: Submission,
     ): Promise<SubmissionRecord> => {
       return createSubmissionOnPod(taskId, submission);
+    },
+    accept: async (
+      id: string,
+      comment?: string,
+    ): Promise<Submission | null> => {
+      return updateSubmissionStatusOnPod(id, "accepted", comment);
+    },
+    reject: async (
+      id: string,
+      comment: string,
+    ): Promise<Submission | null> => {
+      return updateSubmissionStatusOnPod(id, "rejected", comment);
     },
   },
 };

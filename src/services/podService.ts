@@ -11,10 +11,12 @@ import {
   getUrl,
   getUrlAll,
   overwriteFile,
+  removeAll,
   saveSolidDatasetAt,
   setDatetime,
   setStringNoLocale,
   setThing,
+  universalAccess,
   type SolidDataset,
   type Thing,
 } from "@inrupt/solid-client";
@@ -674,9 +676,17 @@ async function upsertTaskIndexEntry(
 
 function getActiveSubmissionSummary(
   submissions: SubmissionItem[],
+  taskStatus?: TaskStatus,
 ): SubmissionItem | undefined {
+  if (taskStatus === "pending_approval") {
+    return submissions.find((s) => s.status === "pending_approval");
+  }
+  if (taskStatus === "completed") {
+    return submissions.find((s) => s.status === "accepted");
+  }
   return (
     submissions.find((s) => s.status === "pending_approval") ??
+    submissions.find((s) => s.status === "accepted") ??
     submissions[submissions.length - 1]
   );
 }
@@ -838,19 +848,44 @@ async function resolveLazySubtaskItem(
   subTaskUrl: string,
   authFetch: typeof fetch,
 ): Promise<TaskItem | null> {
-  const embedded = getThing(taskDataset, subTaskUrl);
-  if (embedded) {
-    return parseTaskItemThing(taskDataset, embedded);
+  let targetDataset: SolidDataset = taskDataset;
+  let targetThing = getThing(taskDataset, subTaskUrl);
+
+  if (!targetThing) {
+    const [docUrl] = subTaskUrl.split("#");
+    if (!docUrl) return null;
+
+    const remoteDataset = await getDatasetOrNull(docUrl, authFetch);
+    if (!remoteDataset) return null;
+
+    targetDataset = remoteDataset;
+    targetThing = getThing(remoteDataset, subTaskUrl);
   }
 
-  const [docUrl] = subTaskUrl.split("#");
-  if (!docUrl) return null;
+  if (!targetThing) return null;
 
-  const remoteDataset = await getDatasetOrNull(docUrl, authFetch);
-  if (!remoteDataset) return null;
+  const parsed = parseTaskItemThing(targetDataset, targetThing);
+  if (!parsed) return null;
 
-  const remoteThing = getThing(remoteDataset, subTaskUrl);
-  return remoteThing ? parseTaskItemThing(remoteDataset, remoteThing) : null;
+  if (
+    !parsed.activeSubmission &&
+    (parsed.status === "pending_approval" || parsed.status === "completed")
+  ) {
+    const subItems = (
+      await Promise.all(
+        getUrlAll(targetThing, VOCAB.hasSubmission).map((url) =>
+          resolveLazySubmissionItem(targetDataset, url, authFetch),
+        ),
+      )
+    ).filter((item): item is SubmissionItem => item !== null);
+
+    parsed.activeSubmission = getActiveSubmissionSummary(
+      subItems,
+      parsed.status,
+    );
+  }
+
+  return parsed;
 }
 
 async function resolveLazySubmissionItem(
@@ -1019,12 +1054,22 @@ export async function createSubmissionOnPod(
 
   const taskUserId = getStringNoLocale(taskThing, VOCAB.userId) ?? undefined;
   const taskDeadline = getDatetime(taskThing, VOCAB.deadline) ?? undefined;
+  const currentTaskStatus = asTaskStatus(
+    getStringNoLocale(taskThing, VOCAB.status),
+  );
+
+  if (currentTaskStatus !== "in_progress") {
+    throw new Error(
+      "Tugas hanya dapat dikumpulkan saat berstatus Sedang dikerjakan.",
+    );
+  }
 
   const linkedSubmitterId = submission.submitterId || taskUserId || webId;
   const linkedTaskDeadline = submission.taskDeadline ?? taskDeadline;
 
   const normalizedSubmission: Submission = {
     ...submission,
+    status: "pending_approval",
     submitterId: linkedSubmitterId,
     taskDeadline: linkedTaskDeadline,
     date: new Date(submission.date),
@@ -1152,4 +1197,341 @@ export async function readSubmissionFromPod(
     files,
     links: record.links,
   };
+}
+
+async function syncTaskIndexEntry(
+  paths: PodPaths,
+  taskId: string,
+  authFetch: typeof fetch,
+  updater: (existing: TaskItem) => TaskItem,
+): Promise<void> {
+  const indexDataset = await getDatasetOrNull(paths.indexUrl, authFetch);
+  if (!indexDataset) return;
+
+  const indexThingUrl = `${paths.indexUrl}#task-${encodeURIComponent(taskId)}`;
+  const indexThing = getThing(indexDataset, indexThingUrl);
+  if (!indexThing) return;
+
+  const parsedIndex = parseTaskItemThing(indexDataset, indexThing);
+  if (!parsedIndex) return;
+
+  await upsertTaskIndexEntry(paths.indexUrl, updater(parsedIndex), authFetch);
+}
+
+async function grantTaskAccessBestEffort(
+  resourceUrls: string[],
+  agentWebIds: string[],
+  authFetch: typeof fetch,
+): Promise<void> {
+  const uniqueAgents = [...new Set(agentWebIds.filter(Boolean))];
+  if (uniqueAgents.length === 0) return;
+
+  await Promise.allSettled(
+    resourceUrls.flatMap((resourceUrl) =>
+      uniqueAgents.map((agentWebId) =>
+        universalAccess.setAgentAccess(
+          resourceUrl,
+          agentWebId,
+          { read: true, write: true },
+          { fetch: authFetch },
+        ),
+      ),
+    ),
+  );
+}
+
+/**
+ * Delegasikan / ambil tugas / alihkan pelaksana:
+ * proposed --[delegate/ambil tugas]--> in_progress
+ * in_progress --[alternate]--> in_progress (userId baru)
+ */
+export async function delegateTaskOnPod(
+  taskId: string,
+  executorWebId: string,
+): Promise<Task | null> {
+  const authFetch = getAuthedFetch();
+  const { paths } = await resolvePodPaths();
+  const datasetUrl = paths.taskUrl(taskId);
+  const dataset = await getDatasetOrNull(datasetUrl, authFetch);
+
+  if (!dataset) {
+    throw new Error(`Tugas tidak ditemukan di Pod: ${taskId}`);
+  }
+
+  const thingUrl = `${datasetUrl}#task-${encodeURIComponent(taskId)}`;
+  let thing = getThing(dataset, thingUrl);
+  if (!thing) {
+    throw new Error(`Data tugas tidak ditemukan di Pod: ${taskId}`);
+  }
+
+  const currentStatus = asTaskStatus(getStringNoLocale(thing, VOCAB.status));
+  if (currentStatus !== "proposed" && currentStatus !== "in_progress") {
+    throw new Error(
+      "Tugas hanya dapat didelegasikan atau diambil saat berstatus Ditugaskan atau Sedang dikerjakan.",
+    );
+  }
+
+  const now = new Date();
+  thing = setStringNoLocale(thing, VOCAB.userId, executorWebId);
+  thing = setStringNoLocale(thing, VOCAB.status, "in_progress");
+  thing = setDatetime(thing, VOCAB.editedAt, now);
+
+  const fileUrls = getUrlAll(thing, VOCAB.hasFile);
+
+  await saveSolidDatasetAt(datasetUrl, setThing(dataset, thing), {
+    fetch: authFetch,
+  });
+
+  await grantTaskAccessBestEffort(
+    [datasetUrl, ...fileUrls],
+    [executorWebId],
+    authFetch,
+  );
+
+  await syncTaskIndexEntry(paths, taskId, authFetch, (existing) => ({
+    ...existing,
+    userId: executorWebId,
+    status: "in_progress",
+    editedAt: now,
+  }));
+
+  return readTaskFromPod(taskId);
+}
+
+/**
+ * Publikasikan tugas ke semua rekan agar dapat diambil (status tetap/menjadi proposed tanpa userId).
+ */
+export async function publishTaskOnPod(
+  taskId: string,
+  colleagueWebIds: string[],
+): Promise<Task | null> {
+  const authFetch = getAuthedFetch();
+  const { paths } = await resolvePodPaths();
+  const datasetUrl = paths.taskUrl(taskId);
+  const dataset = await getDatasetOrNull(datasetUrl, authFetch);
+
+  if (!dataset) {
+    throw new Error(`Tugas tidak ditemukan di Pod: ${taskId}`);
+  }
+
+  const thingUrl = `${datasetUrl}#task-${encodeURIComponent(taskId)}`;
+  let thing = getThing(dataset, thingUrl);
+  if (!thing) {
+    throw new Error(`Data tugas tidak ditemukan di Pod: ${taskId}`);
+  }
+
+  const currentStatus = asTaskStatus(getStringNoLocale(thing, VOCAB.status));
+  if (currentStatus !== "proposed" && currentStatus !== "in_progress") {
+    throw new Error(
+      "Tugas hanya dapat dipublikasikan saat berstatus Ditugaskan atau Sedang dikerjakan.",
+    );
+  }
+
+  const now = new Date();
+  thing = removeAll(thing, VOCAB.userId);
+  thing = setStringNoLocale(thing, VOCAB.status, "proposed");
+  thing = setDatetime(thing, VOCAB.editedAt, now);
+
+  const fileUrls = getUrlAll(thing, VOCAB.hasFile);
+
+  await saveSolidDatasetAt(datasetUrl, setThing(dataset, thing), {
+    fetch: authFetch,
+  });
+
+  await grantTaskAccessBestEffort(
+    [datasetUrl, ...fileUrls],
+    colleagueWebIds,
+    authFetch,
+  );
+
+  await syncTaskIndexEntry(paths, taskId, authFetch, (existing) => ({
+    ...existing,
+    userId: undefined,
+    status: "proposed",
+    editedAt: now,
+  }));
+
+  return readTaskFromPod(taskId);
+}
+
+/**
+ * Batalkan tugas:
+ * proposed / in_progress --[cancel]--> cancelled
+ */
+export async function cancelTaskOnPod(taskId: string): Promise<Task | null> {
+  const authFetch = getAuthedFetch();
+  const { paths } = await resolvePodPaths();
+  const datasetUrl = paths.taskUrl(taskId);
+  const dataset = await getDatasetOrNull(datasetUrl, authFetch);
+
+  if (!dataset) {
+    throw new Error(`Tugas tidak ditemukan di Pod: ${taskId}`);
+  }
+
+  const thingUrl = `${datasetUrl}#task-${encodeURIComponent(taskId)}`;
+  let thing = getThing(dataset, thingUrl);
+  if (!thing) {
+    throw new Error(`Data tugas tidak ditemukan di Pod: ${taskId}`);
+  }
+
+  const currentStatus = asTaskStatus(getStringNoLocale(thing, VOCAB.status));
+  if (currentStatus !== "proposed" && currentStatus !== "in_progress") {
+    throw new Error(
+      "Tugas hanya dapat dibatalkan saat berstatus Ditugaskan atau Sedang dikerjakan.",
+    );
+  }
+
+  const now = new Date();
+  thing = setStringNoLocale(thing, VOCAB.status, "cancelled");
+  thing = setDatetime(thing, VOCAB.editedAt, now);
+
+  await saveSolidDatasetAt(datasetUrl, setThing(dataset, thing), {
+    fetch: authFetch,
+  });
+
+  await syncTaskIndexEntry(paths, taskId, authFetch, (existing) => ({
+    ...existing,
+    status: "cancelled",
+    editedAt: now,
+  }));
+
+  return readTaskFromPod(taskId);
+}
+
+async function findTaskIdBySubmissionId(
+  paths: PodPaths,
+  submissionId: string,
+  authFetch: typeof fetch,
+): Promise<string | undefined> {
+  const indexDataset = await getDatasetOrNull(paths.indexUrl, authFetch);
+  if (!indexDataset) return undefined;
+
+  const taskItems = getThingAll(indexDataset)
+    .filter((thing) => getUrlAll(thing, RDF_TYPE).includes(VOCAB.Task))
+    .map((thing) => parseTaskItemThing(indexDataset, thing))
+    .filter((item): item is TaskItem => item !== null);
+
+  return taskItems.find(
+    (item) => item.activeSubmission?.id === submissionId,
+  )?.id;
+}
+
+/**
+ * Update status Submission (accept / reject) sekaligus transisi status Task terkait:
+ * Submission: pending_approval --[accept]--> accepted | pending_approval --[reject]--> rejected
+ * Task: pending_approval --[accept]--> completed | pending_approval --[reject]--> in_progress
+ */
+export async function updateSubmissionStatusOnPod(
+  submissionId: string,
+  nextStatus: "accepted" | "rejected",
+  comment?: string,
+): Promise<Submission | null> {
+  const trimmedComment = comment?.trim();
+  if (nextStatus === "rejected" && !trimmedComment) {
+    throw new Error("Beri komentar jika pengumpulan ditolak.");
+  }
+
+  const authFetch = getAuthedFetch();
+  const { paths } = await resolvePodPaths();
+  const subDatasetUrl = paths.submissionUrl(submissionId);
+  const subDataset = await getDatasetOrNull(subDatasetUrl, authFetch);
+
+  if (!subDataset) {
+    throw new Error(`Pengumpulan tidak ditemukan di Pod: ${submissionId}`);
+  }
+
+  const subThingUrl = `${subDatasetUrl}#submission-${encodeURIComponent(submissionId)}`;
+  let subThing = getThing(subDataset, subThingUrl);
+  if (!subThing) {
+    throw new Error(`Data pengumpulan tidak ditemukan di Pod: ${submissionId}`);
+  }
+
+  const currentSubStatus = asSubmissionStatus(
+    getStringNoLocale(subThing, VOCAB.status),
+  );
+  if (currentSubStatus !== "pending_approval") {
+    throw new Error("Pengumpulan ini sudah diverifikasi sebelumnya.");
+  }
+
+  subThing = setStringNoLocale(subThing, VOCAB.status, nextStatus);
+  if (trimmedComment) {
+    subThing = setStringNoLocale(subThing, VOCAB.comment, trimmedComment);
+  }
+
+  await saveSolidDatasetAt(subDatasetUrl, setThing(subDataset, subThing), {
+    fetch: authFetch,
+  });
+
+  const subRecord = parseSubmissionThing(subThing);
+  const linkedTaskId =
+    getStringNoLocale(subThing, VOCAB.taskId) ??
+    (await findTaskIdBySubmissionId(paths, submissionId, authFetch));
+
+  if (linkedTaskId) {
+    const taskDatasetUrl = paths.taskUrl(linkedTaskId);
+    const taskDataset = await getDatasetOrNull(taskDatasetUrl, authFetch);
+
+    if (taskDataset) {
+      const taskThingUrl = `${taskDatasetUrl}#task-${encodeURIComponent(linkedTaskId)}`;
+      let taskThing = getThing(taskDataset, taskThingUrl);
+
+      if (taskThing) {
+        const nextTaskStatus: TaskStatus =
+          nextStatus === "accepted" ? "completed" : "in_progress";
+        const now = new Date();
+
+        taskThing = setStringNoLocale(taskThing, VOCAB.status, nextTaskStatus);
+        taskThing = setDatetime(taskThing, VOCAB.editedAt, now);
+
+        const existingSubOnTask = getThing(
+          taskDataset,
+          `${taskDatasetUrl}#submission-${encodeURIComponent(submissionId)}`,
+        );
+        let updatedTaskDataset = taskDataset;
+        if (existingSubOnTask) {
+          let updatedEmbedded = setStringNoLocale(
+            existingSubOnTask,
+            VOCAB.status,
+            nextStatus,
+          );
+          if (trimmedComment) {
+            updatedEmbedded = setStringNoLocale(
+              updatedEmbedded,
+              VOCAB.comment,
+              trimmedComment,
+            );
+          }
+          updatedTaskDataset = setThing(updatedTaskDataset, updatedEmbedded);
+        }
+
+        updatedTaskDataset = setThing(updatedTaskDataset, taskThing);
+
+        await saveSolidDatasetAt(taskDatasetUrl, updatedTaskDataset, {
+          fetch: authFetch,
+        });
+
+        await syncTaskIndexEntry(
+          paths,
+          linkedTaskId,
+          authFetch,
+          (existing) => ({
+            ...existing,
+            status: nextTaskStatus,
+            editedAt: now,
+            activeSubmission:
+              nextStatus === "accepted" && subRecord
+                ? {
+                    id: subRecord.id,
+                    status: "accepted",
+                    date: subRecord.date,
+                    comment: subRecord.comment,
+                  }
+                : undefined,
+          }),
+        );
+      }
+    }
+  }
+
+  return readSubmissionFromPod(submissionId);
 }

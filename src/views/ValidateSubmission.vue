@@ -166,7 +166,8 @@
               density="compact"
               hide-details="auto"
               class="w-full"
-              clearable
+              :clearable="submission.status === 'pending_approval'"
+              :readonly="submission.status !== 'pending_approval'"
               placeholder="Tulis catatan review atau instruksi revisi"
               variant="outlined"
               v-model="comment"
@@ -177,13 +178,18 @@
           </div>
 
           <!-- Actions -->
-          <div class="flex gap-2">
+          <div
+            v-if="submission.status === 'pending_approval'"
+            class="flex gap-2"
+          >
             <!-- Accept -->
             <v-btn
               id="accept-submission"
               prepend-icon="mdi-check-circle-outline"
               class="flex-1 bg-green-600 text-green-50"
               elevation="0"
+              :loading="isUpdating"
+              :disabled="isUpdating"
               >Terima</v-btn
             >
             <CriticalDialog
@@ -194,11 +200,13 @@
               inverse-action
             />
 
-            <!-- Cancel submission -->
+            <!-- Reject submission -->
             <v-btn
               prepend-icon="mdi-close-circle-outline"
               class="flex-1 bg-red-600 text-red-50"
               elevation="0"
+              :loading="isUpdating"
+              :disabled="isUpdating"
               >Tolak
               <CriticalDialog
                 text="Tolak pengumpulan?"
@@ -206,11 +214,6 @@
                 color="red"
               />
             </v-btn>
-            <!-- <DialogButton text="Batalkan Pengumpulan" bg-color="red-200" text-color="red-800" elevation="0" block>
-              <v-card elevation="0">
-                hello
-              </v-card>
-            </DialogButton> -->
           </div>
         </div>
       </Card>
@@ -233,6 +236,7 @@ import {
   type Submission,
 } from '@/schemas/submission'
 import { api } from '@/services/api'
+import { useSubmissionsStore } from '@/stores/submissions'
 import { useUsersStore } from '@/stores/users'
 import { formatDateTime } from '@/utils/formatDateTime'
 import { statusColorClasses } from '@/utils/statusColorClasses'
@@ -250,10 +254,12 @@ const submission = ref<Submission | null>(null)
 const error = ref<string | null>(null)
 const isInvalid = ref(false)
 const isLoading = ref(false)
+const isUpdating = ref(false)
 
 const comment = ref('')
 
 const users = useUsersStore()
+const submissionsStore = useSubmissionsStore()
 
 const statusMessage = ref('')
 const statusColor = ref<keyof typeof statusColorClasses>(
@@ -282,6 +288,7 @@ async function loadSubmission() {
 
     if (!loadedSubmission) return
 
+    comment.value = loadedSubmission.comment ?? ''
     statusMessage.value =
       submissionStatusMessage[loadedSubmission.status || 'pending_approval']
     statusColor.value =
@@ -295,22 +302,53 @@ async function loadSubmission() {
   }
 }
 
-function handleAccept() {
+async function handleAccept() {
+  if (!submission.value || isUpdating.value) return
   isInvalid.value = false
-  alert('Accepted')
+  error.value = null
+  isUpdating.value = true
 
-  comment.value = ''
+  try {
+    await submissionsStore.acceptSubmission(
+      submission.value.id,
+      comment.value.trim() || undefined,
+    )
+    await loadSubmission()
+  } catch (err) {
+    error.value =
+      err instanceof Error
+        ? err.message
+        : 'Gagal menerima pengumpulan di Solid Pod.'
+  } finally {
+    isUpdating.value = false
+  }
 }
 
-function handleReject() {
-  if (comment.value === '') {
+async function handleReject() {
+  if (!submission.value || isUpdating.value) return
+  if (comment.value.trim() === '') {
     isInvalid.value = true
     return
   }
 
-  alert('Rejected')
+  isInvalid.value = false
+  error.value = null
+  isUpdating.value = true
 
-  comment.value = ''
+  try {
+    await submissionsStore.rejectSubmission(
+      submission.value.id,
+      comment.value.trim(),
+    )
+    await loadSubmission()
+  } catch (err) {
+    error.value =
+      err instanceof Error
+        ? err.message
+        : 'Gagal menolak pengumpulan di Solid Pod.'
+  } finally {
+    isUpdating.value = false
+  }
 }
 
 watch(submissionId, () => {

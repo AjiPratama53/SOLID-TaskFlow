@@ -200,7 +200,7 @@
               </v-skeleton-loader>
 
               <p v-else-if="noDeadlineTasks.length === 0">
-                Hore, tidak ada tugas!
+                Tidak ada tugas tanpa tenggat waktu
               </p>
               <div
                 v-else
