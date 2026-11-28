@@ -14,8 +14,8 @@ import { computed, ref } from "vue";
 export const useTasksStore = defineStore("tasks", () => {
   // States
   const tasks = ref<TaskItem[]>([]);
-  const incomingTask = ref<TaskItem[]>();
-  const noDeadlineTask = ref<TaskItem[]>();
+  const incomingTask = ref<TaskItem[]>([]);
+  const noDeadlineTask = ref<TaskItem[]>([]);
 
   const error = ref<string | null>(null);
   const isLoading = ref(false);
@@ -65,21 +65,29 @@ export const useTasksStore = defineStore("tasks", () => {
     const now = new Date();
     const sevenDaysLater = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
-    return await api.task.get({
+    const items = await api.task.get({
       status: "in_progress",
       deadlineFrom: now,
       deadlineTo: sevenDaysLater,
       limit: 5,
     });
+    incomingTask.value = items;
+    return items;
   }
 
   async function fetchNoDeadlineTasks(): Promise<TaskItem[]> {
-    return await api.task.get({
+    const items = await api.task.get({
       status: "in_progress",
       deadlineFrom: null,
       deadlineTo: null,
       limit: 5,
     });
+    noDeadlineTask.value = items;
+    return items;
+  }
+
+  async function refreshSideTasks(): Promise<void> {
+    await Promise.all([fetchIncomingTasks(), fetchNoDeadlineTasks()]);
   }
 
   async function postTask(
@@ -108,7 +116,7 @@ export const useTasksStore = defineStore("tasks", () => {
       const record = await api.task.post(taskToCreate, parentTaskId);
 
       if (!parentTaskId) {
-        await fetchTasks({});
+        await Promise.all([fetchTasks({}), refreshSideTasks()]);
       }
 
       return record;
@@ -127,7 +135,7 @@ export const useTasksStore = defineStore("tasks", () => {
     error.value = null;
     try {
       await api.task.patch(id, editedTask);
-      await fetchTasks({});
+      await Promise.all([fetchTasks({}), refreshSideTasks()]);
     } catch (err) {
       error.value =
         err instanceof Error
@@ -141,7 +149,7 @@ export const useTasksStore = defineStore("tasks", () => {
     error.value = null;
     try {
       const updated = await api.task.delegate(id, executorWebId);
-      await fetchTasks({});
+      await Promise.all([fetchTasks({}), refreshSideTasks()]);
       return updated;
     } catch (err) {
       error.value =
@@ -156,7 +164,7 @@ export const useTasksStore = defineStore("tasks", () => {
     error.value = null;
     try {
       const updated = await api.task.publish(id, colleagueWebIds);
-      await fetchTasks({});
+      await Promise.all([fetchTasks({}), refreshSideTasks()]);
       return updated;
     } catch (err) {
       error.value =
@@ -171,7 +179,7 @@ export const useTasksStore = defineStore("tasks", () => {
     error.value = null;
     try {
       const updated = await api.task.cancel(id);
-      await fetchTasks({});
+      await Promise.all([fetchTasks({}), refreshSideTasks()]);
       return updated;
     } catch (err) {
       error.value =
@@ -193,6 +201,7 @@ export const useTasksStore = defineStore("tasks", () => {
     fetchTasks,
     fetchIncomingTasks,
     fetchNoDeadlineTasks,
+    refreshSideTasks,
     postTask,
     editTask,
     delegateTask,

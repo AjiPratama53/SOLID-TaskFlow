@@ -76,7 +76,7 @@
           v-if="tasks.error"
           class="flex flex-1 w-full items-center justify-center"
         >
-          <ErrorState @retry="tasks.fetchTasks" />
+          <ErrorState @retry="tasks.fetchTasks({})" />
         </div>
 
         <!-- Tasks - loading -->
@@ -162,7 +162,7 @@
               <div
                 v-else
                 v-for="task in incomingTasks"
-                v-bind="task"
+                :key="task.id"
                 class="flex flex-col gap-0.5"
               >
                 <p class="text-red-600">
@@ -205,7 +205,7 @@
               <div
                 v-else
                 v-for="task in noDeadlineTasks"
-                v-bind="task"
+                :key="task.id"
                 class="flex flex-col gap-0.5"
               >
                 <a
@@ -229,18 +229,17 @@ import ErrorState from "@/components/ErrorState.vue";
 import Header from "@/components/Header.vue";
 import InputTask from "@/components/InputTask.vue";
 import TaskItem from "@/components/TaskItem.vue";
-import type { TaskItem as TaskItemSchema } from "@/schemas/task";
 import { useTasksStore } from "@/stores/tasks";
 import { formatDateTime } from "@/utils/formatDateTime";
 import debounce from "debounce";
-import { onMounted, ref, shallowRef, watch } from "vue";
+import { computed, onMounted, ref, shallowRef, watch } from "vue";
 
 const isLoading = ref(false);
 const isCreateTask = ref(false);
 
 const tasks = useTasksStore();
-const incomingTasks = ref<TaskItemSchema[]>([]);
-const noDeadlineTasks = ref<TaskItemSchema[]>([]);
+const incomingTasks = computed(() => tasks.getIncomingTasks);
+const noDeadlineTasks = computed(() => tasks.getNoDeadlineTasks);
 
 const error = ref<string | null>(null);
 
@@ -268,10 +267,7 @@ async function loadSideTasks() {
   error.value = null;
 
   try {
-    incomingTasks.value = await tasks.fetchIncomingTasks();
-    noDeadlineTasks.value = await tasks.fetchNoDeadlineTasks();
-
-    // throw new Error('Uji Error State')
+    await tasks.refreshSideTasks();
   } catch (err) {
     error.value =
       err instanceof Error ? err.message : "Gagal memuat data dari Solid Pod.";

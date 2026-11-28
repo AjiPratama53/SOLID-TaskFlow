@@ -89,6 +89,7 @@ const PIM_STORAGE = "http://www.w3.org/ns/pim/space#storage";
 const RDFS_SEE_ALSO = "http://www.w3.org/2000/01/rdf-schema#seeAlso";
 const FOAF_PRIMARY_TOPIC_OF = "http://xmlns.com/foaf/0.1/isPrimaryTopicOf";
 const podPathsCache = new Map<string, PodPaths>();
+const podPathsInFlight = new Map<string, Promise<PodPaths>>();
 
 async function resolvePodPaths(): Promise<{ webId: string; paths: PodPaths }> {
   const session = sessionInfo();
@@ -96,57 +97,70 @@ async function resolvePodPaths(): Promise<{ webId: string; paths: PodPaths }> {
     throw new Error("Sesi Solid tidak aktif.");
   }
 
-  const cached = podPathsCache.get(session.webId);
+  const webId = session.webId;
+  const cached = podPathsCache.get(webId);
   if (cached) {
-    return { webId: session.webId, paths: cached };
+    return { webId, paths: cached };
   }
 
-  const authFetch = getAuthedFetch();
-  const profileDataset = await getSolidDataset(session.webId, {
-    fetch: authFetch,
-  });
-  const profileThing = getThing(profileDataset, session.webId);
-  let podRoot = profileThing
-    ? getUrlAll(profileThing, PIM_STORAGE)[0]
-    : undefined;
+  let pending = podPathsInFlight.get(webId);
+  if (!pending) {
+    pending = (async () => {
+      const authFetch = getAuthedFetch();
+      const profileDataset = await getSolidDataset(webId, {
+        fetch: authFetch,
+      });
+      const profileThing = getThing(profileDataset, webId);
+      let podRoot = profileThing
+        ? getUrlAll(profileThing, PIM_STORAGE)[0]
+        : undefined;
 
-  if (!podRoot && profileThing) {
-    const altUrls = [
-      ...getUrlAll(profileThing, RDFS_SEE_ALSO),
-      ...getUrlAll(profileThing, FOAF_PRIMARY_TOPIC_OF),
-    ];
+      if (!podRoot && profileThing) {
+        const altUrls = [
+          ...getUrlAll(profileThing, RDFS_SEE_ALSO),
+          ...getUrlAll(profileThing, FOAF_PRIMARY_TOPIC_OF),
+        ];
 
-    for (const altUrl of altUrls) {
-      const altDataset = await getDatasetOrNull(altUrl, authFetch);
-      const altThing = altDataset ? getThing(altDataset, session.webId) : null;
-      const altPod = altThing ? getUrlAll(altThing, PIM_STORAGE)[0] : undefined;
-      if (altPod) {
-        podRoot = altPod;
-        break;
+        for (const altUrl of altUrls) {
+          const altDataset = await getDatasetOrNull(altUrl, authFetch);
+          const altThing = altDataset ? getThing(altDataset, webId) : null;
+          const altPod = altThing
+            ? getUrlAll(altThing, PIM_STORAGE)[0]
+            : undefined;
+          if (altPod) {
+            podRoot = altPod;
+            break;
+          }
+        }
       }
-    }
+
+      if (!podRoot) {
+        throw new Error("URL penyimpanan Solid Pod tidak ditemukan pada WebID.");
+      }
+
+      const baseUrl = `${podRoot.replace(/\/$/, "")}/taskflow/`;
+      const paths: PodPaths = {
+        baseUrl,
+        indexUrl: `${baseUrl}tasks/index.ttl`,
+        filesContainerUrl: `${baseUrl}files/`,
+        taskUrl: (taskId: string) =>
+          `${baseUrl}tasks/${encodeURIComponent(taskId)}.ttl`,
+        submissionUrl: (submissionId: string) =>
+          `${baseUrl}submissions/${encodeURIComponent(submissionId)}.ttl`,
+      };
+
+      podPathsCache.set(webId, paths);
+      return paths;
+    })().finally(() => {
+      podPathsInFlight.delete(webId);
+    });
+
+    podPathsInFlight.set(webId, pending);
   }
-
-  if (!podRoot) {
-    throw new Error("URL penyimpanan Solid Pod tidak ditemukan pada WebID.");
-  }
-
-  const baseUrl = `${podRoot.replace(/\/$/, "")}/taskflow/`;
-  const paths: PodPaths = {
-    baseUrl,
-    indexUrl: `${baseUrl}tasks/index.ttl`,
-    filesContainerUrl: `${baseUrl}files/`,
-    taskUrl: (taskId: string) =>
-      `${baseUrl}tasks/${encodeURIComponent(taskId)}.ttl`,
-    submissionUrl: (submissionId: string) =>
-      `${baseUrl}submissions/${encodeURIComponent(submissionId)}.ttl`,
-  };
-
-  podPathsCache.set(session.webId, paths);
 
   return {
-    webId: session.webId,
-    paths,
+    webId,
+    paths: await pending,
   };
 }
 
@@ -838,6 +852,16 @@ export async function listTaskItemsFromPod(
       task.title.toLowerCase().includes(normalizedQuery),
     );
   }
+
+  items.sort((a, b) => {
+    if (!a.deadline && !b.deadline) {
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    }
+    if (!a.deadline) return 1;
+    if (!b.deadline) return -1;
+    return new Date(a.deadline).getTime() - new Date(b.deadline).getTime();
+  });
+
   if (limit) items = items.slice(0, limit);
 
   return items;
