@@ -1,21 +1,27 @@
-// @ts-ignore -- this local data module is intentionally outside the app project's file list.
-import { tasks } from "@/.local/tasks";
-
-// @ts-ignore -- this local data module is intentionally outside the app project's file list.
-import { submissions } from "@/.local/submissions";
-
 import type { User } from "@/schemas/user";
 import type {
   InputTask,
   Task,
+  TaskItem,
   TaskQuery,
   TaskRecord,
-  TaskStatus,
 } from "@/schemas/task";
-import type { Submission, SubmissionRecord } from "@/schemas/submission";
+import type {
+  Submission,
+  SubmissionItem,
+  SubmissionRecord,
+} from "@/schemas/submission";
 import type { SolidUserProfile } from "@/schemas/session";
 
-import { getAuthedFetch, restoreSession, sessionInfo } from "@/services/auth";
+import { getAuthedFetch, sessionInfo } from "@/services/auth";
+import {
+  createSubmissionOnPod,
+  createTaskOnPod,
+  listTaskItemsFromPod,
+  readSubmissionFromPod,
+  readTaskFromPod,
+  updateTaskOnPod,
+} from "@/services/podService";
 import {
   addUrl,
   getSolidDataset,
@@ -27,13 +33,8 @@ import {
   getUrl,
   getUrlAll,
   type SolidDataset,
-  createSolidDataset,
-  createThing,
-  setStringNoLocale,
-  setDatetime,
 } from "@inrupt/solid-client";
 import { FOAF, VCARD } from "@inrupt/vocab-common-rdf";
-import { RDF_TYPE, VOCAB } from "@/schemas/vocab";
 
 function getProfileDetails(profileDataset: SolidDataset, webId: string) {
   const profileThing = getThing(profileDataset, webId);
@@ -87,9 +88,11 @@ export const api = {
         throw new Error("Sesi Solid aktif tidak cocok dengan WebID pengguna.");
       }
 
+      const authFetch = getAuthedFetch();
+
       // 1. Ambil dataset dari URL WebID (klien otomatis menangani fragment #me)
       const profileDataset = await getSolidDataset(webId, {
-        fetch: getAuthedFetch,
+        fetch: authFetch,
       });
       const { profileThing, name, avatarUrl } = getProfileDetails(
         profileDataset,
@@ -116,8 +119,10 @@ export const api = {
         throw new Error("Sesi Solid aktif tidak cocok dengan WebID pengguna.");
       }
 
+      const authFetch = getAuthedFetch();
+
       const profileDataset = await getSolidDataset(webId, {
-        fetch: getAuthedFetch,
+        fetch: authFetch,
       });
       const { profileThing } = getProfileDetails(profileDataset, webId);
       const friendWebIds = [
@@ -127,7 +132,7 @@ export const api = {
       const results = await Promise.allSettled(
         friendWebIds.map(async (friendWebId): Promise<User> => {
           const friendDataset = await getSolidDataset(friendWebId, {
-            fetch: getAuthedFetch,
+            fetch: authFetch,
           });
           const friendProfile = getProfileDetails(friendDataset, friendWebId);
 
@@ -175,8 +180,10 @@ export const api = {
         );
       }
 
+      const authFetch = getAuthedFetch();
+
       const profileDataset = await getSolidDataset(owner.value, {
-        fetch: getAuthedFetch,
+        fetch: authFetch,
       });
       const { profileThing } = getProfileDetails(profileDataset, owner.value);
 
@@ -193,191 +200,57 @@ export const api = {
       }
 
       await saveSolidDatasetAt(profileDocumentUrl, updatedDataset, {
-        fetch: getAuthedFetch,
+        fetch: authFetch,
       });
     },
   },
 
   task: {
-    get: async (filter: TaskQuery): Promise<Task[]> => {
-      // GET tasks
-      try {
-        await new Promise((resolve) => setTimeout(resolve, 3000));
-
-        let data = tasks;
-        const { id, status, deadlineFrom, deadlineTo, query, limit } = filter;
-
-        // Get by id
-        if (id) data = data.filter((task) => task.id === id);
-
-        // Filter by status
-        if (status) data = data.filter((task) => task.status === status);
-
-        // No deadline
-        if (deadlineFrom === null && deadlineTo === null)
-          data = data.filter((task) => !task.deadline);
-
-        // Deadline from
-        if (deadlineFrom)
-          data = data.filter(
-            (task) =>
-              task.deadline &&
-              new Date(task.deadline) >= new Date(deadlineFrom),
-          );
-
-        // Deadline until
-        if (deadlineTo)
-          data = data.filter(
-            (task) =>
-              task.deadline && new Date(task.deadline) <= new Date(deadlineTo),
-          );
-
-        // Seaech query
-        if (query) data = data.filter((task) => task.title.includes(query));
-
-        // Limit
-        if (limit) data = data.slice(0, limit);
-
-        return data;
-      } catch (error) {
-        throw error;
-      }
+    get: async (filter: TaskQuery): Promise<TaskItem[]> => {
+      return listTaskItemsFromPod(filter);
     },
-    // POST task
-    post: async (
-      datasetUrl: string,
-      task: Task,
-      filesContainerUrl?: string,
-    ): Promise<TaskRecord> => {
-      const authFetch = getAuthedFetch();
-
-      let dataset;
-      try {
-        // await new Promise((resolve) => setTimeout(resolve, 3000));
-        // tasks.push(task);
-
-        dataset = await getSolidDataset(datasetUrl, { fetch: authFetch });
-      } catch {
-        dataset = createSolidDataset();
-      }
-
-      const taskFileUrls = filesContainerUrl
-        ? await uploadFiles(filesContainerUrl, task.files)
-        : [];
-
-      const taskSlug = encodeURIComponent(task.id || crypto.randomUUID());
-      let taskThing = createThing({ name: `tasj-${taskSlug}` });
-
-      taskThing = addUrl(taskThing, RDF_TYPE, VOCAB.Task);
-      taskThing = setStringNoLocale(taskThing, VOCAB.id, task.id);
-      taskThing = setStringNoLocale(
-        taskThing,
-        VOCAB.proposerId,
-        task.proposerId,
-      );
-      taskThing = setDatetime(taskThing, VOCAB.createdAt, task.createdAt);
-      taskThing = setStringNoLocale(taskThing, VOCAB.status, task.status);
-      taskThing = setStringNoLocale(taskThing, VOCAB.title, task.title);
-      taskThing = setStringNoLocale(
-        taskThing,
-        VOCAB.description,
-        task.description,
-      );
-
-      if (task.userId)
-        taskThing = setStringNoLocale(taskThing, VOCAB.userId, task.userId);
-      if (task.editedAt)
-        taskThing = setDatetime(taskThing, VOCAB.editedAt, task.editedAt);
-      if (task.deadline)
-        taskThing = setDatetime(taskThing, VOCAB.deadline, task.deadline);
-
-      taskFileUrls.forEach(
-        (fileUrl) => (taskThing = addUrl(taskThing, VOCAB.hasFile, fileUrl)),
-      );
-      task.links.forEach(
-        (link) =>
-          (taskThing = addUrl(taskThing, VOCAB.hasLink, link.toString())),
-      );
-
-      const submissionRecords: SubmissionRecord[] = [];
-
-      task.submissions.forEach((sub) => {
-        const submitterId = sub.submitterId || task.userId || "";
-        const taskDeadline = sub.taskDeadline ?? task.deadline;
-
-        const normalizedSubmission: Submission = {
-          ...sub,
-          submitterId,
-          taskDeadline,
-        };
-
-        const subFileUrls = filesContainerUrl
-          ? await uploadFiles(filesContainerUrl, normalizedSubmission.files)
-          : [];
-
-        const subThing = buildSubmissionThing(
-          normalizedSubmission,
-          subFileUrls,
-          datasetUrl,
-        );
-        dataset = setThing(dataset, subThing);
-        taskThing = addUrl(taskThing, VOCAB.hasSubmission, subThing.url);
-
-        submissionRecords.push({
-          thingUrl: subThing.url,
-          id: normalizedSubmission.id,
-          submitterId: normalizedSubmission.id,
-          taskDeadline: normalizedSubmission.taskDeadline,
-          date: normalizedSubmission.date,
-          status: normalizedSubmission.status,
-          comment: normalizedSubmission.comment,
-          links: normalizedSubmission.links,
-          fileUrls: subFileUrls,
-        });
-      });
+    getById: async (id: string): Promise<Task | null> => {
+      return readTaskFromPod(id);
     },
-    patch: async (id: string, task: InputTask) => {
-      // PATCH task
-      try {
-        await new Promise((resolve) => setTimeout(resolve, 3000));
-
-        const selectedTask = tasks.find((t) => t.id === id);
-
-        if (!selectedTask) return;
-        selectedTask.title = task.title;
-        selectedTask.description = task.description;
-        selectedTask.deadline = task.deadline;
-        selectedTask.editedAt = new Date();
-      } catch (error) {
-        throw error;
-      }
+    post: async (task: Task, parentTaskId?: string): Promise<TaskRecord> => {
+      return createTaskOnPod(task, parentTaskId);
+    },
+    patch: async (id: string, task: InputTask): Promise<Task | null> => {
+      return updateTaskOnPod(id, task);
     },
   },
 
   submission: {
-    get: async (query: { id?: string }) => {
-      // GET submissions
-      try {
-        await new Promise((resolve) => setTimeout(resolve, 3000));
-
-        let data = submissions;
-        const { id } = query;
-
-        if (id) data = data.filter((submission) => submission.id === id);
-
-        return data;
-      } catch (error) {
-        throw error;
+    get: async (query: {
+      id?: string;
+      taskId?: string;
+    }): Promise<SubmissionItem[]> => {
+      if (query.taskId) {
+        const task = await readTaskFromPod(query.taskId);
+        if (!task) return [];
+        return query.id
+          ? task.submissions.filter((sub) => sub.id === query.id)
+          : task.submissions;
       }
+
+      if (query.id) {
+        const submission = await readSubmissionFromPod(query.id);
+        return submission ? [submission] : [];
+      }
+
+      const items = await listTaskItemsFromPod({});
+      return items
+        .map((item) => item.activeSubmission)
+        .filter((item): item is SubmissionItem => Boolean(item));
     },
-    post: async (submission: Submission) => {
-      // POST submission
-      try {
-        await new Promise((resolve) => setTimeout(resolve, 3000));
-        submissions.push(submission);
-      } catch (error) {
-        throw error;
-      }
+    getById: async (id: string): Promise<Submission | null> => {
+      return readSubmissionFromPod(id);
+    },
+    post: async (
+      taskId: string,
+      submission: Submission,
+    ): Promise<SubmissionRecord> => {
+      return createSubmissionOnPod(taskId, submission);
     },
   },
 };

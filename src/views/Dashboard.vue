@@ -68,7 +68,7 @@
         />
 
         <Card v-if="isCreateTask">
-          <InputTask @close="isCreateTask = false" />
+          <InputTask @close="isCreateTask = false" @created="loadSideTasks" />
         </Card>
 
         <!-- Tasks - error -->
@@ -121,7 +121,12 @@
         </div>
 
         <!-- Tasks - content -->
-        <TaskItem v-else v-for="task in tasks.getTasks" v-bind="task" />
+        <TaskItem
+          v-else
+          v-for="task in tasks.getTasks"
+          :key="task.id"
+          v-bind="task"
+        />
       </div>
     </div>
 
@@ -224,7 +229,7 @@ import ErrorState from "@/components/ErrorState.vue";
 import Header from "@/components/Header.vue";
 import InputTask from "@/components/InputTask.vue";
 import TaskItem from "@/components/TaskItem.vue";
-import type { Task } from "@/schemas/task";
+import type { TaskItem as TaskItemSchema } from "@/schemas/task";
 import { useTasksStore } from "@/stores/tasks";
 import { formatDateTime } from "@/utils/formatDateTime";
 import debounce from "debounce";
@@ -234,8 +239,8 @@ const isLoading = ref(false);
 const isCreateTask = ref(false);
 
 const tasks = useTasksStore();
-const incomingTasks = ref<Task[]>([]);
-const noDeadlineTasks = ref<Task[]>([]);
+const incomingTasks = ref<TaskItemSchema[]>([]);
+const noDeadlineTasks = ref<TaskItemSchema[]>([]);
 
 const error = ref<string | null>(null);
 

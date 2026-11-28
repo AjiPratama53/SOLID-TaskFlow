@@ -2,114 +2,138 @@ import {
   taskPriority,
   type InputTask,
   type Task,
+  type TaskItem,
   type TaskQuery,
-  type TaskStatus,
-} from '@/schemas/task'
-import { api } from '@/services/api'
-import { defineStore } from 'pinia'
-import { computed, ref, type Ref } from 'vue'
+  type TaskRecord,
+} from "@/schemas/task";
+import { api } from "@/services/api";
+import { sessionInfo } from "@/services/auth";
+import { defineStore } from "pinia";
+import { computed, ref } from "vue";
 
-export const useTasksStore = defineStore('tasks', () => {
+export const useTasksStore = defineStore("tasks", () => {
   // States
-  const tasks = ref<Task[]>([])
-  const incomingTask = ref<Task[]>()
-  const noDeadlineTask = ref<Task[]>()
+  const tasks = ref<TaskItem[]>([]);
+  const incomingTask = ref<TaskItem[]>();
+  const noDeadlineTask = ref<TaskItem[]>();
 
-  const error = ref<string | null>(null)
-  const isLoading = ref(false)
-  const isAdding = ref(false)
+  const error = ref<string | null>(null);
+  const isLoading = ref(false);
+  const isAdding = ref(false);
 
   // Getters
-  const getTasks = computed(() => tasks.value)
-  const isEmpty = computed(() => tasks.value.length === 0)
+  const getTasks = computed(() => tasks.value);
+  const isEmpty = computed(() => tasks.value.length === 0);
 
-  const getIncomingTasks = computed(() => incomingTask.value)
-  const getNoDeadlineTasks = computed(() => noDeadlineTask.value)
+  const getIncomingTasks = computed(() => incomingTask.value);
+  const getNoDeadlineTasks = computed(() => noDeadlineTask.value);
 
   // Actions
   async function fetchTasks(query: TaskQuery) {
-    isLoading.value = true
-    error.value = null
+    isLoading.value = true;
+    error.value = null;
 
     try {
-      let data = await api.task.get(query)
-
-      //   throw new Error('Uji error state')
-      // if (!data) return
+      let data = await api.task.get(query);
 
       // Sort by status
       data = data.sort(
         (a, b) => taskPriority[a.status] - taskPriority[b.status],
-      )
+      );
 
       // Sort by deadline
       data = data.sort((a, b) => {
-        if (!a.deadline && !b.deadline) return 0
-        if (!a.deadline) return 1
-        if (!b.deadline) return -1
+        if (!a.deadline && !b.deadline) return 0;
+        if (!a.deadline) return 1;
+        if (!b.deadline) return -1;
 
-        return new Date(a.deadline).getTime() - new Date(b.deadline).getTime()
-      })
+        return new Date(a.deadline).getTime() - new Date(b.deadline).getTime();
+      });
 
-      tasks.value = [...data]
+      tasks.value = [...data];
     } catch (err) {
       error.value =
-        err instanceof Error ? err.message : 'Gagal memuat data dari Solid Pod.'
+        err instanceof Error
+          ? err.message
+          : "Gagal memuat data dari Solid Pod.";
     } finally {
-      isLoading.value = false
+      isLoading.value = false;
     }
   }
 
-  async function fetchIncomingTasks() {
-    try {
-      const now = new Date()
+  async function fetchIncomingTasks(): Promise<TaskItem[]> {
+    const now = new Date();
+    const sevenDaysLater = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
-      return await api.task.get({
-        status: 'in_progress',
-        deadlineFrom: now,
-        deadlineTo: new Date(now.setDate(now.getDate() + 7)),
-        limit: 5,
-      })
-    } catch (error) {
-      throw error
-    }
-  }
-  async function fetchNoDeadlineTasks() {
-    try {
-      return await api.task.get({
-        status: 'in_progress',
-        deadlineFrom: null,
-        deadlineTo: null,
-        limit: 5,
-      })
-    } catch (error) {
-      throw error
-    }
+    return await api.task.get({
+      status: "in_progress",
+      deadlineFrom: now,
+      deadlineTo: sevenDaysLater,
+      limit: 5,
+    });
   }
 
-  async function postTask(newTask: InputTask) {
+  async function fetchNoDeadlineTasks(): Promise<TaskItem[]> {
+    return await api.task.get({
+      status: "in_progress",
+      deadlineFrom: null,
+      deadlineTo: null,
+      limit: 5,
+    });
+  }
+
+  async function postTask(
+    newTask: InputTask,
+    parentTaskId?: string,
+  ): Promise<TaskRecord> {
+    const currentWebId = sessionInfo().webId;
+    if (!currentWebId) {
+      throw new Error("Sesi Solid tidak aktif.");
+    }
+
+    isAdding.value = true;
+    error.value = null;
+
     try {
-      await api.task.post({
-        id: `tsk_${Math.round(Math.random() * 1000)}`,
-        proposerId: 'usr_001',
+      const taskToCreate: Task = {
+        id: `tsk_${crypto.randomUUID()}`,
+        proposerId: currentWebId,
         createdAt: new Date(),
-        status: 'proposed',
+        status: "proposed",
+        subtasks: [],
+        submissions: [],
         ...newTask,
-      })
+      };
 
-      if (!tasks.value) await fetchTasks({})
-    } catch (error) {
-      throw error
+      const record = await api.task.post(taskToCreate, parentTaskId);
+
+      if (!parentTaskId) {
+        await fetchTasks({});
+      }
+
+      return record;
+    } catch (err) {
+      error.value =
+        err instanceof Error
+          ? err.message
+          : "Gagal menyimpan tugas ke Solid Pod.";
+      throw err;
+    } finally {
+      isAdding.value = false;
     }
   }
 
   async function editTask(id: string, editedTask: InputTask) {
+    error.value = null;
     try {
-      await api.task.patch(id, editedTask)
-
-      if (!tasks.value) await fetchTasks({})
-    } catch (error) {
-      throw error
+      await api.task.patch(id, editedTask);
+      await fetchTasks({});
+    } catch (err) {
+      error.value =
+        err instanceof Error
+          ? err.message
+          : "Gagal memperbarui tugas di Solid Pod.";
+      throw err;
     }
   }
 
@@ -126,5 +150,5 @@ export const useTasksStore = defineStore('tasks', () => {
     fetchNoDeadlineTasks,
     postTask,
     editTask,
-  }
-})
+  };
+});

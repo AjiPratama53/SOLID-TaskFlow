@@ -6,7 +6,7 @@
         <h5>
           Diposting oleh
           <strong>{{
-            isOwner ? "Anda" : users.getUser(proposerId)?.name
+            isOwner ? "Anda" : (users.getUser(proposerId)?.name ?? proposerId)
           }}</strong>
         </h5>
         <h5>
@@ -86,23 +86,23 @@
 
         <!-- Verify -->
         <v-btn
-          v-if="userId && props.status === 'pending_approval'"
+          v-if="userId && activeSubmission && props.status === 'pending_approval'"
           prepend-icon="mdi-check-circle-outline"
           class="bg-yellow-600 text-yellow-50"
           elevation="0"
           rounded
-          @click="$router.push(`/submissions/${submissionId}`)"
+          @click="$router.push(`/submissions/${activeSubmission.id}`)"
           >Verifikasi
         </v-btn>
 
         <!-- Review -->
         <v-btn
-          v-if="userId && props.status === 'completed'"
+          v-if="userId && activeSubmission && props.status === 'completed'"
           prepend-icon="mdi-file-document-check-outline"
           class="bg-green-600 text-green-50"
           elevation="0"
           rounded
-          @click="$router.push(`/submissions/${submissionId}`)"
+          @click="$router.push(`/submissions/${activeSubmission.id}`)"
           >Review
         </v-btn>
       </div>

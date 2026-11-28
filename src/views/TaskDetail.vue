@@ -62,7 +62,9 @@
             <div class="flex flex-col">
               <h5>
                 Diposting oleh
-                <strong>{{ isOwner ? "Anda" : proposer?.name }}</strong>
+                <strong>{{
+                  isOwner ? "Anda" : (proposer?.name ?? task.proposerId)
+                }}</strong>
               </h5>
               <h5>
                 {{ formatDate(task?.createdAt)
@@ -89,7 +91,7 @@
             :task
             is-edit
             @close="isEditing = false"
-            :action="() => console.log('Edited')"
+            @created="loadTask"
           />
 
           <!-- Task field -->
@@ -142,7 +144,7 @@
                 <v-icon icon="mdi-text" class="text-indigo-600" />
                 <h3>Daftar Subtugas</h3>
               </div>
-              <h5>{{ subTasks.getTasks.length }} Subtugas aktif</h5>
+              <h5>{{ task.subtasks.length }} Subtugas aktif</h5>
             </div>
 
             <!-- Subtask container -->
@@ -157,12 +159,17 @@
                 @click="isCreateSubtask = !isCreateSubtask"
               />
               <Card v-if="isCreateSubtask">
-                <InputTask @close="isCreateSubtask = false" />
+                <InputTask
+                  :parent-task-id="task.id"
+                  @close="isCreateSubtask = false"
+                  @created="loadTask"
+                />
               </Card>
 
               <!-- Subtask item -->
               <SubtaskItem
-                v-for="subtask in subTasks.getTasks"
+                v-for="subtask in task.subtasks"
+                :key="subtask.id"
                 v-bind="subtask"
               />
             </div>
@@ -242,6 +249,8 @@
       <SubmissionPanel
         :submissions="task?.submissions ?? []"
         @accept-task="handleAcceptTask"
+        @submit="handleSubmitSubmission"
+        @retry="loadTask"
         :task-status="task?.status ?? 'proposed'"
         :error
         :is-loading
@@ -264,12 +273,12 @@ import InputLinkDialog from "@/components/InputLinkDialog.vue";
 import InputTask from "@/components/InputTask.vue";
 import SubmissionPanel from "@/components/SubmissionPanel.vue";
 import SubtaskItem from "@/components/SubtaskItem.vue";
-import type { Submission } from "@/schemas/submission";
+import type { Submission, SubmissionItem } from "@/schemas/submission";
 import { taskStatusColor, taskStatusMessage, type Task } from "@/schemas/task";
 import type { User } from "@/schemas/user";
 import { api } from "@/services/api";
 import { sessionInfo } from "@/services/auth";
-import { useTasksStore } from "@/stores/tasks";
+import { useSubmissionsStore } from "@/stores/submissions";
 import { useUsersStore } from "@/stores/users";
 import { formatDate } from "@/utils/formatDateTime";
 import { statusColorClasses } from "@/utils/statusColorClasses";
@@ -288,10 +297,9 @@ const isCreateSubtask = ref(false);
 
 const error = ref<string | null>(null);
 const isLoading = ref(false);
-const subTasks = useTasksStore();
 
 const task = ref<Task | null>(null);
-const activeSubmission = ref<Submission | undefined>();
+const activeSubmission = ref<SubmissionItem | undefined>();
 
 const statusMessage = ref("");
 const statusColor = ref<keyof typeof statusColorClasses>(
@@ -300,40 +308,85 @@ const statusColor = ref<keyof typeof statusColorClasses>(
 const statusClasses = ref(statusColorClasses[statusColor.value]);
 
 const users = useUsersStore();
+const submissionsStore = useSubmissionsStore();
 
 const proposer = ref<User>();
 const isOwner = ref(false);
 const isExecutor = ref(false);
 
 async function loadTask() {
+  if (!taskId.value) {
+    task.value = null;
+    return;
+  }
+
   isLoading.value = true;
   error.value = null;
 
   try {
-    // API call here
-    const data = await api.task.get({ id: taskId.value });
-    await subTasks.fetchTasks({});
+    const loadedTask = await api.task.getById(taskId.value);
+    task.value = loadedTask;
 
-    // throw new Error('Uji Error State')
+    if (!loadedTask) {
+      activeSubmission.value = undefined;
+      return;
+    }
 
-    // mock data
-    task.value = data[0];
-    activeSubmission.value = task.value.submissions.find(
-      (submission) => submission.status === "pending_approval",
-    );
+    activeSubmission.value =
+      loadedTask.submissions.find(
+        (submission) => submission.status === "pending_approval",
+      ) ?? loadedTask.submissions[loadedTask.submissions.length - 1];
 
     const currentWebId = sessionInfo().webId;
-    proposer.value = users.getUser(task.value.proposerId);
-    isOwner.value = currentWebId === task.value.proposerId;
-    isExecutor.value = currentWebId === task.value.userId;
+    proposer.value = users.getUser(loadedTask.proposerId);
+    isOwner.value = currentWebId === loadedTask.proposerId;
+    isExecutor.value = currentWebId === loadedTask.userId;
 
-    statusMessage.value = taskStatusMessage[task.value?.status || "proposed"];
-    statusColor.value = taskStatusColor[task.value?.status || "proposed"];
+    statusMessage.value = taskStatusMessage[loadedTask.status || "proposed"];
+    statusColor.value = taskStatusColor[loadedTask.status || "proposed"];
     statusClasses.value = statusColorClasses[statusColor.value];
   } catch (err) {
     error.value =
       err instanceof Error ? err.message : "Gagal memuat data dari Solid Pod.";
   } finally {
+    isLoading.value = false;
+  }
+}
+
+async function handleSubmitSubmission(payload: {
+  files: File[];
+  links: URL[];
+}) {
+  if (!task.value) return;
+
+  const currentWebId = sessionInfo().webId;
+  const submitterId = task.value.userId ?? currentWebId;
+  if (!submitterId) {
+    error.value = "Sesi Solid tidak aktif.";
+    return;
+  }
+
+  error.value = null;
+  isLoading.value = true;
+
+  try {
+    const newSubmission: Submission = {
+      id: `sbm_${crypto.randomUUID()}`,
+      submitterId,
+      taskDeadline: task.value.deadline,
+      date: new Date(),
+      status: "pending_approval",
+      files: payload.files,
+      links: payload.links,
+    };
+
+    await submissionsStore.postSubmission(task.value.id, newSubmission);
+    await loadTask();
+  } catch (err) {
+    error.value =
+      err instanceof Error
+        ? err.message
+        : "Gagal menyimpan pengumpulan ke Solid Pod.";
     isLoading.value = false;
   }
 }
@@ -346,11 +399,9 @@ function handleCancelTask() {
   alert("Penugasan dibatalkan");
 }
 
-// watch(taskId, async (id) => {
-//   const data = await api.task.get({ id: id })
-
-//   task.value = data[0]
-// })
+watch(taskId, () => {
+  void loadTask();
+});
 
 onMounted(() => loadTask());
 </script>

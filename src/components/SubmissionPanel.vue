@@ -114,14 +114,17 @@
 
       <!-- Submissions - loading -->
       <v-skeleton-loader
-        v-if="isLoading || isLoading"
+        v-if="isLoading"
         v-for="item in 3"
+        :key="item"
         type="sentences"
       />
       <!-- Submissions - error -->
       <ErrorState v-else-if="error" @retry="$emit('retry')" />
       <!-- Submissions - empty -->
-      <p v-else-if="!submissions">Belum ada pengumpulan untuk tugas ini.</p>
+      <p v-else-if="submissions.length === 0">
+        Belum ada pengumpulan untuk tugas ini.
+      </p>
 
       <!-- History -->
       <div v-else class="flex gap-2">
@@ -133,6 +136,7 @@
           <!-- Submissions - content -->
           <SubmissionItem
             v-for="submission in submissions"
+            :key="submission.id"
             v-bind="submission"
           />
         </div>
@@ -143,8 +147,7 @@
 
 <script setup lang="ts">
 import SubmissionItem from "@/components/SubmissionItem.vue";
-import { useSubmissionsStore } from "@/stores/submissions";
-import { onMounted, ref } from "vue";
+import { ref } from "vue";
 import Card from "./Card.vue";
 import CriticalDialog from "./CriticalDialog.vue";
 import InputLinkDialog from "./InputLinkDialog.vue";
@@ -152,17 +155,22 @@ import AttachmentList from "./AttachmentList.vue";
 import InputFileDialog from "./InputFileDialog.vue";
 import ErrorState from "./ErrorState.vue";
 import type { TaskStatus } from "@/schemas/task.ts";
-import type { Submission } from "@/schemas/submission.ts";
+import type { SubmissionItem as SubmissionItemSchema } from "@/schemas/submission.ts";
 
 const props = defineProps<{
   taskStatus: TaskStatus;
-  submissions: Submission[];
+  submissions: SubmissionItemSchema[];
   error: string | null;
   isLoading: boolean;
   isExecutor: boolean;
 }>();
 
-const emit = defineEmits(["accept-task", "retry", "submit", "cancel"]);
+const emit = defineEmits<{
+  "accept-task": [];
+  retry: [];
+  submit: [payload: { files: File[]; links: URL[] }];
+  cancel: [];
+}>();
 
 const files = ref<File[]>([]);
 const links = ref<URL[]>([]);
@@ -173,14 +181,15 @@ const submitButtonMessage = () =>
     : "Tandai sebagai selesai";
 
 function handleCancelSubmission() {
-  alert("Pengumpulan dibatalkan");
   emit("cancel");
 }
 
 function handleSubmit() {
-  alert("Tugas dikumpulkan");
-  emit("submit");
+  emit("submit", {
+    files: [...files.value],
+    links: [...links.value],
+  });
+  files.value = [];
+  links.value = [];
 }
-
-// onMounted(() => submissions.fetchSubmissions());
 </script>

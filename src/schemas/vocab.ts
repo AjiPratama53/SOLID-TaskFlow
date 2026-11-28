@@ -22,8 +22,10 @@ export const VOCAB = {
   hasLink: `${NS}hasLink`,
   hasSubtask: `${NS}hasSubtask`,
   hasSubmission: `${NS}hasSubmission`,
+  activeSubmission: `${NS}activeSubmission`,
 
   // Submission predicates
+  taskId: `${NS}taskId`,
   submitterId: `${NS}submitterId`,
   taskDeadline: `${NS}taskDeadline`,
   date: `${NS}date`,

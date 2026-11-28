@@ -70,23 +70,23 @@
 
         <!-- Verify -->
         <v-btn
-          v-if="status === 'pending_approval'"
+          v-if="props.activeSubmission && status === 'pending_approval'"
           prepend-icon="mdi-check-circle-outline"
           class="bg-yellow-600 text-yellow-50"
           elevation="0"
           rounded
-          @click="$router.push(`/submissions/${props.submissionId}`)"
+          @click="$router.push(`/submissions/${props.activeSubmission.id}`)"
           >Verifikasi
         </v-btn>
 
         <!-- Review -->
         <v-btn
-          v-if="status === 'completed'"
+          v-if="props.activeSubmission && status === 'completed'"
           prepend-icon="mdi-file-document-check-outline"
           class="bg-green-600 text-green-50"
           elevation="0"
           rounded
-          @click="$router.push(`/submissions/${props.submissionId}`)"
+          @click="$router.push(`/submissions/${props.activeSubmission.id}`)"
           >Review
         </v-btn>
       </div>

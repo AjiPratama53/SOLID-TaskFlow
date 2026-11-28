@@ -32,7 +32,7 @@ export async function restoreSession() {
 
 export function getAuthedFetch(): typeof fetch {
   if (!session.info.isLoggedIn) throw new Error("Session is invalid");
-  return session.fetch;
+  return (input, init) => session.fetch(input, init);
 }
 
 export async function resetInvalidSession() {

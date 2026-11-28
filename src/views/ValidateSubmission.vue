@@ -56,7 +56,10 @@
           <div class="flex justify-between items-start">
             <h5>
               Dikirim oleh
-              <strong>{{ users.getUser(submission.submitterId)?.name }}</strong>
+              <strong>{{
+                users.getUser(submission.submitterId)?.name ??
+                submission.submitterId
+              }}</strong>
             </h5>
 
             <!-- status -->
@@ -102,7 +105,7 @@
                   <v-icon icon="mdi-text" class="text-indigo-600" />
                   <h3>Daftar Lampiran</h3>
                 </div>
-                <h5>{{ files.length + links.length }} lampiran</h5>
+                <h5>{{ submission.files.length + submission.links.length }} lampiran</h5>
               </div>
               <!-- <v-btn
                  class="text-indigo-600"
@@ -114,9 +117,9 @@
 
             <!-- Attachment list -->
             <AttachmentList
-              v-if="files.length > 0 || links.length > 0"
-              :files
-              :links
+              v-if="submission.files.length > 0 || submission.links.length > 0"
+              :files="submission.files"
+              :links="submission.links"
               downloadable
             />
             <!-- <v-btn
@@ -233,7 +236,7 @@ import { api } from '@/services/api'
 import { useUsersStore } from '@/stores/users'
 import { formatDateTime } from '@/utils/formatDateTime'
 import { statusColorClasses } from '@/utils/statusColorClasses'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 const route = useRoute()
@@ -248,8 +251,6 @@ const error = ref<string | null>(null)
 const isInvalid = ref(false)
 const isLoading = ref(false)
 
-const files = ref<File[]>([])
-const links = ref<string[]>([])
 const comment = ref('')
 
 const users = useUsersStore()
@@ -263,29 +264,28 @@ const statusClasses = ref(statusColorClasses[statusColor.value])
 const isLate = computed(
   () =>
     submission.value?.taskDeadline &&
-    submission.value.date > submission.value.taskDeadline,
+    new Date(submission.value.date) > new Date(submission.value.taskDeadline),
 )
 
 async function loadSubmission() {
+  if (!submissionId.value) {
+    submission.value = null
+    return
+  }
+
   isLoading.value = true
   error.value = null
 
   try {
-    // API call here
-    const data = await api.submission.get({ id: submissionId.value })
+    const loadedSubmission = await api.submission.getById(submissionId.value)
+    submission.value = loadedSubmission
 
-    // throw new Error('Uji Error State')
-    submission.value = data[0]
-    // {
-    //   id: 'sbm_001',
-    //   date: new Date(),
-    //   status: 'pending_approval',
-    // }
+    if (!loadedSubmission) return
 
     statusMessage.value =
-      submissionStatusMessage[submission.value?.status || 'proposed']
+      submissionStatusMessage[loadedSubmission.status || 'pending_approval']
     statusColor.value =
-      submissionStatusColor[submission.value?.status || 'proposed']
+      submissionStatusColor[loadedSubmission.status || 'pending_approval']
     statusClasses.value = statusColorClasses[statusColor.value]
   } catch (err) {
     error.value =
@@ -312,6 +312,10 @@ function handleReject() {
 
   comment.value = ''
 }
+
+watch(submissionId, () => {
+  void loadSubmission()
+})
 
 onMounted(() => loadSubmission())
 </script>

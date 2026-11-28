@@ -1,5 +1,5 @@
 import type { StatusColor } from "@/utils/statusColorClasses";
-import type { Submission, SubmissionRecord } from "./submission";
+import type { SubmissionItem, SubmissionRecord } from "./submission";
 
 export type TaskStatus =
   "proposed" | "in_progress" | "pending_approval" | "completed" | "cancelled";
@@ -13,7 +13,7 @@ export interface TaskItem {
   status: TaskStatus;
   title: string;
   deadline?: Date;
-  activeSubmission?: Submission;
+  activeSubmission?: SubmissionItem;
 }
 
 export interface Task {
@@ -28,13 +28,15 @@ export interface Task {
   description: string;
   files: File[];
   links: URL[];
-  subtasks: Task[];
-  submissions: Submission[];
+  subtasks: TaskItem[];
+  submissions: SubmissionItem[];
 }
 
-export interface TaskRecord extends Omit<Task, "files" | "submissions"> {
+export interface TaskRecord
+  extends Omit<Task, "files" | "submissions" | "subtasks"> {
   thingUrl: string;
   fileUrls: string[];
+  subtasks: TaskRecord[];
   submissions: SubmissionRecord[];
 }
 

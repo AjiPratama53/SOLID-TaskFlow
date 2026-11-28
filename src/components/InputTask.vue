@@ -26,12 +26,14 @@
         <p>Tenggat:</p>
         <DateTimePicker v-model="deadline" />
       </div>
-      <!-- <v-date-input class="w-100" label="Tenggat" variant="outlined" /> -->
-      <!-- <v-time-input class="w-100" label="Tenggat" variant="outlined" /> -->
     </div>
 
     <!-- Attachments -->
     <AttachmentList v-model:files="files" v-model:links="links" removable />
+
+    <v-alert v-if="error" type="error" density="compact" class="w-full">
+      {{ error }}
+    </v-alert>
 
     <!-- Actions -->
     <div class="flex w-full items-end justify-between">
@@ -52,16 +54,17 @@
         />
       </div>
       <div class="flex gap-1">
-        <v-btn @click="$emit('close')" elevation="0" variant="text"
+        <v-btn
+          :disabled="isSubmitting"
+          @click="$emit('close')"
+          elevation="0"
+          variant="text"
           >Batal</v-btn
         >
         <v-btn
-          @click="
-            async () => {
-              handlePost();
-              $emit('close');
-            }
-          "
+          :loading="isSubmitting"
+          :disabled="isSubmitting"
+          @click="handlePost"
           elevation="0"
           class="bg-indigo-600 text-indigo-50"
           >{{ isEdit ? "Edit" : "Buat" }}</v-btn
@@ -83,12 +86,17 @@ import { onMounted, onUnmounted, ref } from "vue";
 import InputFileDialog from "./InputFileDialog.vue";
 import AttachmentList from "./AttachmentList.vue";
 import type { InputTask, Task } from "@/schemas/task.ts";
-import { saveTaskToPod } from "@/services/podService.ts";
 
 const props = defineProps<{
   isEdit?: boolean;
   taskId?: string;
+  parentTaskId?: string;
   task?: Task;
+}>();
+
+const emit = defineEmits<{
+  close: [];
+  created: [];
 }>();
 
 // Input task data
@@ -97,34 +105,49 @@ const description = ref<string>("");
 const deadline = ref<string>("");
 const files = ref<File[]>([]);
 const links = ref<URL[]>([]);
+const error = ref<string | null>(null);
+const isSubmitting = ref(false);
 
 const tasks = useTasksStore();
 
-defineEmits(["close"]);
-
 async function handlePost() {
-  // return jika title dan deskripsi kosong, deadline ada tapi tanggal sudah lewat
-  if (
-    !title.value ||
-    !description.value ||
-    (deadline.value && new Date(deadline.value) <= new Date())
-  )
+  if (isSubmitting.value) return;
+  error.value = null;
+
+  if (!title.value.trim() || !description.value.trim()) {
+    error.value = "Judul dan deskripsi tugas wajib diisi.";
     return;
+  }
+
+  const parsedDeadline =
+    deadline.value !== "" ? new Date(deadline.value) : undefined;
+  if (parsedDeadline && parsedDeadline <= new Date()) {
+    error.value = "Tenggat waktu harus di masa depan.";
+    return;
+  }
 
   const newTask: InputTask = {
-    title: title.value,
-    description: description.value,
-    deadline: deadline.value !== "" ? new Date(deadline.value) : undefined,
+    title: title.value.trim(),
+    description: description.value.trim(),
+    deadline: parsedDeadline,
     files: files.value,
     links: links.value,
   };
 
-  if (props.task && props.isEdit) {
-    tasks.editTask(props.task.id, newTask);
-  } else {
-    tasks.postTask(newTask);
-
-    await saveTaskToPod();
+  isSubmitting.value = true;
+  try {
+    if (props.task && props.isEdit) {
+      await tasks.editTask(props.task.id, newTask);
+    } else {
+      await tasks.postTask(newTask, props.parentTaskId ?? props.taskId);
+    }
+    emit("created");
+    emit("close");
+  } catch (err) {
+    error.value =
+      err instanceof Error ? err.message : "Gagal menyimpan tugas ke Solid Pod.";
+  } finally {
+    isSubmitting.value = false;
   }
 }
 
@@ -133,12 +156,16 @@ onMounted(() => {
 
   title.value = props.task.title;
   description.value = props.task.description;
-  deadline.value = props.task.deadline?.toString() ?? "";
+  deadline.value = props.task.deadline?.toISOString().slice(0, 16) ?? "";
+  files.value = [...props.task.files];
+  links.value = [...props.task.links];
 });
 
 onUnmounted(() => {
   title.value = "";
   description.value = "";
   deadline.value = "";
+  files.value = [];
+  links.value = [];
 });
 </script>
