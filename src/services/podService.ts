@@ -28,13 +28,14 @@ import type {
   SubmissionRecord,
   SubmissionStatus,
 } from "@/schemas/submission";
-import type {
-  InputTask,
-  Task,
-  TaskItem,
-  TaskQuery,
-  TaskRecord,
-  TaskStatus,
+import {
+  taskPriority,
+  type InputTask,
+  type Task,
+  type TaskItem,
+  type TaskQuery,
+  type TaskRecord,
+  type TaskStatus,
 } from "@/schemas/task";
 
 interface PodPaths {
@@ -827,9 +828,8 @@ export async function listTaskItemsFromPod(
     .map((thing) => parseTaskItemThing(indexDataset, thing))
     .filter((item): item is TaskItem => item !== null);
 
-  const { id, status, deadlineFrom, deadlineTo, query, limit } = filter;
+  const { status, deadlineFrom, deadlineTo, query, limit } = filter;
 
-  if (id) items = items.filter((task) => task.id === id);
   if (status) items = items.filter((task) => task.status === status);
   if (deadlineFrom === null && deadlineTo === null) {
     items = items.filter((task) => !task.deadline);
@@ -853,6 +853,7 @@ export async function listTaskItemsFromPod(
     );
   }
 
+  // Sort by deadline
   items.sort((a, b) => {
     if (!a.deadline && !b.deadline) {
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
@@ -861,6 +862,9 @@ export async function listTaskItemsFromPod(
     if (!b.deadline) return -1;
     return new Date(a.deadline).getTime() - new Date(b.deadline).getTime();
   });
+
+  // Sort by status
+  items = items.sort((a, b) => taskPriority[a.status] - taskPriority[b.status]);
 
   if (limit) items = items.slice(0, limit);
 

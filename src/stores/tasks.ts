@@ -34,22 +34,8 @@ export const useTasksStore = defineStore("tasks", () => {
     error.value = null;
 
     try {
-      let data = await api.task.get(query);
-
-      // Sort by status
-      data = data.sort(
-        (a, b) => taskPriority[a.status] - taskPriority[b.status],
-      );
-
-      // Sort by deadline
-      data = data.sort((a, b) => {
-        if (!a.deadline && !b.deadline) return 0;
-        if (!a.deadline) return 1;
-        if (!b.deadline) return -1;
-
-        return new Date(a.deadline).getTime() - new Date(b.deadline).getTime();
-      });
-
+      const data = await api.task.get(query);
+      
       tasks.value = [...data];
     } catch (err) {
       error.value =

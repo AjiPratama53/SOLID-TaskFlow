@@ -49,7 +49,6 @@ export interface InputTask {
 }
 
 export interface TaskQuery {
-  id?: string;
   status?: TaskStatus;
   deadlineFrom?: Date | null;
   deadlineTo?: Date | null;

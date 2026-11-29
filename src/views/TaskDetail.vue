@@ -139,7 +139,7 @@
           <!-- Subtasks -->
           <div v-if="isExecutor" class="flex flex-col gap-2">
             <!-- Header -->
-            <div class="flex items-center justify-between">
+            <div class="flex items-end justify-between gap-4">
               <div class="flex items-center gap-1">
                 <v-icon icon="mdi-text" class="text-indigo-600" />
                 <h3>Daftar Subtugas</h3>
@@ -231,7 +231,7 @@
 
               <!-- Delegate -->
               <v-btn
-                v-if="task?.status === 'proposed'"
+                v-if="task && task.status === 'proposed'"
                 class="delegate flex flex-1 bg-gray-600 text-gray-50"
                 elevation="0"
                 prepend-icon="mdi-account-plus-outline"
@@ -241,7 +241,7 @@
 
               <!-- Altenate -->
               <v-btn
-                v-if="task.userId && task?.status === 'in_progress'"
+                v-if="task && task.userId && task.status === 'in_progress'"
                 class="delegate flex flex-1 bg-indigo-600 text-indigo-50"
                 elevation="0"
                 prepend-icon="mdi-swap-horizontal"

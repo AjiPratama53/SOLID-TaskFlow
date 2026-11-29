@@ -122,7 +122,7 @@ async function handlePost() {
   const parsedDeadline =
     deadline.value !== "" ? new Date(deadline.value) : undefined;
   if (parsedDeadline && parsedDeadline <= new Date()) {
-    error.value = "Tenggat waktu harus di masa depan.";
+    error.value = "Tenggat waktu sudah lewat.";
     return;
   }
 
@@ -145,7 +145,9 @@ async function handlePost() {
     emit("close");
   } catch (err) {
     error.value =
-      err instanceof Error ? err.message : "Gagal menyimpan tugas ke Solid Pod.";
+      err instanceof Error
+        ? err.message
+        : "Gagal menyimpan tugas ke Solid Pod.";
   } finally {
     isSubmitting.value = false;
   }

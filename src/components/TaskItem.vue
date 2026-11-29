@@ -46,7 +46,7 @@
       <div v-if="isOwner" class="flex gap-1 items-center">
         <!-- colleagues -->
         <card
-          v-if="userId && !isOwner"
+          v-if="userId !== sessionInfo().webId && isOwner"
           :class="[
             'flex pl-1 pr-4 py-1 rounded-4xl',
             statusClasses.background200,
