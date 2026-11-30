@@ -54,6 +54,7 @@ export interface TaskQuery {
   deadlineTo?: Date | null;
   query?: string;
   limit?: number;
+  cursor?: string;
 }
 
 export const taskPriority: Record<TaskStatus, number> = {
