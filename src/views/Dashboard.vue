@@ -291,7 +291,10 @@ watch(
 );
 
 onMounted(() => {
-  tasks.fetchTasks({});
+  tasks.fetchTasks({
+    cursor: tasks.cursor,
+    limit: 10,
+  });
   loadSideTasks();
 });
 </script>

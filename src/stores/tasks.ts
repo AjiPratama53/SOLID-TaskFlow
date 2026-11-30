@@ -24,6 +24,10 @@ export const useTasksStore = defineStore("tasks", () => {
   // Getters
   const getTasks = computed(() => tasks.value);
   const isEmpty = computed(() => tasks.value.length === 0);
+  const cursor = computed(() => {
+    if (tasks.value.length === 0) return undefined;
+    return tasks.value[tasks.value.length - 1].id;
+  });
 
   const getIncomingTasks = computed(() => incomingTask.value);
   const getNoDeadlineTasks = computed(() => noDeadlineTask.value);
@@ -35,8 +39,7 @@ export const useTasksStore = defineStore("tasks", () => {
 
     try {
       const data = await api.task.get(query);
-      
-      tasks.value = [...data];
+      tasks.value = [...tasks.value, ...data];
     } catch (err) {
       error.value =
         err instanceof Error
@@ -178,6 +181,7 @@ export const useTasksStore = defineStore("tasks", () => {
 
   return {
     getTasks,
+    cursor,
     getIncomingTasks,
     getNoDeadlineTasks,
     error,

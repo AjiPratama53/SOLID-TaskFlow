@@ -811,6 +811,27 @@ export async function createTaskOnPod(
   return record;
 }
 
+function compareTaskItems(a: TaskItem, b: TaskItem): number {
+  const priorityDiff = taskPriority[a.status] - taskPriority[b.status];
+  if (priorityDiff !== 0) return priorityDiff;
+
+  if (!a.deadline && !b.deadline) {
+    const createdDiff =
+      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    if (createdDiff !== 0) return createdDiff;
+  } else if (!a.deadline) {
+    return 1;
+  } else if (!b.deadline) {
+    return -1;
+  } else {
+    const deadlineDiff =
+      new Date(a.deadline).getTime() - new Date(b.deadline).getTime();
+    if (deadlineDiff !== 0) return deadlineDiff;
+  }
+
+  return a.id.localeCompare(b.id);
+}
+
 /**
  * Lazy read daftar TaskItem dari indeks Solid Pod (tanpa mengunduh File/subtasks/submissions penuh).
  */
@@ -823,12 +844,13 @@ export async function listTaskItemsFromPod(
 
   if (!indexDataset) return [];
 
-  let items = getThingAll(indexDataset)
+  const allItems = getThingAll(indexDataset)
     .filter((thing) => getUrlAll(thing, RDF_TYPE).includes(VOCAB.Task))
     .map((thing) => parseTaskItemThing(indexDataset, thing))
     .filter((item): item is TaskItem => item !== null);
 
-  const { status, deadlineFrom, deadlineTo, query, limit } = filter;
+  let items = [...allItems];
+  const { status, deadlineFrom, deadlineTo, query, limit, cursor } = filter;
 
   if (status) items = items.filter((task) => task.status === status);
   if (deadlineFrom === null && deadlineTo === null) {
@@ -853,20 +875,24 @@ export async function listTaskItemsFromPod(
     );
   }
 
-  // Sort by deadline
-  items.sort((a, b) => {
-    if (!a.deadline && !b.deadline) {
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  // Sort by deadline then status priority (primary: taskPriority, secondary: deadline/createdAt, tie-breaker: id)
+  items.sort(compareTaskItems);
+
+  if (cursor) {
+    const cursorIndex = items.findIndex((task) => task.id === cursor);
+    if (cursorIndex !== -1) {
+      items = items.slice(cursorIndex + 1);
+    } else {
+      const cursorTask = allItems.find((task) => task.id === cursor);
+      items = cursorTask
+        ? items.filter((task) => compareTaskItems(task, cursorTask) > 0)
+        : [];
     }
-    if (!a.deadline) return 1;
-    if (!b.deadline) return -1;
-    return new Date(a.deadline).getTime() - new Date(b.deadline).getTime();
-  });
+  }
 
-  // Sort by status
-  items = items.sort((a, b) => taskPriority[a.status] - taskPriority[b.status]);
-
-  if (limit) items = items.slice(0, limit);
+  if (limit !== undefined) {
+    items = items.slice(0, Math.max(0, limit));
+  }
 
   return items;
 }
