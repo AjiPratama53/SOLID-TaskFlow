@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<!-- <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import TaskTree from "./components/TaskTree.vue";
 import type {
@@ -725,7 +725,7 @@ onMounted(async () => {
     error.value = "Sign-in could not be restored.";
   }
 });
-</script>
+</script> -->
 
 <!-- <template>
   <div>
