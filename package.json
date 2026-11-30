@@ -20,6 +20,7 @@
     "@inrupt/vocab-solid": "^1.0.4",
     "@mdi/font": "7.4.47",
     "@solid/solid-auth-oidc": "^0.6.1",
+    "@vue/test-utils": "^2.6.0",
     "debounce": "^3.0.0",
     "pinia": "^4.1.0",
     "solid": "^0.2.1",
