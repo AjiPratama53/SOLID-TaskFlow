@@ -68,10 +68,7 @@
         />
 
         <Card v-if="isCreateTask">
-          <InputTask
-            @close="isCreateTask = false"
-            :action="() => console.log('Task created')"
-          />
+          <InputTask @close="isCreateTask = false" @created="loadSideTasks" />
         </Card>
 
         <!-- Tasks - error -->
@@ -79,7 +76,7 @@
           v-if="tasks.error"
           class="flex flex-1 w-full items-center justify-center"
         >
-          <ErrorState @retry="tasks.fetchTasks" />
+          <ErrorState @retry="tasks.fetchTasks({})" />
         </div>
 
         <!-- Tasks - loading -->
@@ -124,7 +121,12 @@
         </div>
 
         <!-- Tasks - content -->
-        <TaskItem v-else v-for="task in tasks.getTasks" v-bind="task" />
+        <TaskItem
+          v-else
+          v-for="task in tasks.getTasks"
+          :key="task.id"
+          v-bind="task"
+        />
       </div>
     </div>
 
@@ -160,7 +162,7 @@
               <div
                 v-else
                 v-for="task in incomingTasks"
-                v-bind="task"
+                :key="task.id"
                 class="flex flex-col gap-0.5"
               >
                 <p class="text-red-600">
@@ -198,12 +200,12 @@
               </v-skeleton-loader>
 
               <p v-else-if="noDeadlineTasks.length === 0">
-                Hore, tidak ada tugas!
+                Tidak ada tugas tanpa tenggat waktu yang harus dikerjakan.
               </p>
               <div
                 v-else
                 v-for="task in noDeadlineTasks"
-                v-bind="task"
+                :key="task.id"
                 class="flex flex-col gap-0.5"
               >
                 <a
@@ -221,60 +223,56 @@
 </template>
 
 <script setup lang="ts">
-import Card from '@/components/Card.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import ErrorState from '@/components/ErrorState.vue'
-import Header from '@/components/Header.vue'
-import InputTask from '@/components/InputTask.vue'
-import TaskItem from '@/components/TaskItem.vue'
-import type { Task } from '@/schemas/task'
-import { useTasksStore } from '@/stores/tasks'
-import { formatDateTime } from '@/utils/formatDateTime'
-import debounce from 'debounce'
-import { onMounted, ref, shallowRef, watch } from 'vue'
+import Card from "@/components/Card.vue";
+import EmptyState from "@/components/EmptyState.vue";
+import ErrorState from "@/components/ErrorState.vue";
+import Header from "@/components/Header.vue";
+import InputTask from "@/components/InputTask.vue";
+import TaskItem from "@/components/TaskItem.vue";
+import { useTasksStore } from "@/stores/tasks";
+import { formatDateTime } from "@/utils/formatDateTime";
+import debounce from "debounce";
+import { computed, onMounted, ref, shallowRef, watch } from "vue";
 
-const isLoading = ref(false)
-const isCreateTask = ref(false)
+const isLoading = ref(false);
+const isCreateTask = ref(false);
 
-const tasks = useTasksStore()
-const incomingTasks = ref<Task[]>([])
-const noDeadlineTasks = ref<Task[]>([])
+const tasks = useTasksStore();
+const incomingTasks = computed(() => tasks.getIncomingTasks);
+const noDeadlineTasks = computed(() => tasks.getNoDeadlineTasks);
 
-const error = ref<string | null>(null)
+const error = ref<string | null>(null);
 
 // Filter
 const filterStatusItems = [
-  { status: 'proposed', value: 'Ditugaskan' },
-  { status: 'in_progress', value: 'Sedang dikerjakan' },
-  { status: 'pending_approval', value: 'Menunggu persetujuan' },
-  { status: 'completed', value: 'Selesai' },
-  { status: 'cancelled', value: 'Dibatalkan' },
-]
+  { status: "proposed", value: "Ditugaskan" },
+  { status: "in_progress", value: "Sedang dikerjakan" },
+  { status: "pending_approval", value: "Menunggu persetujuan" },
+  { status: "completed", value: "Selesai" },
+  { status: "cancelled", value: "Dibatalkan" },
+];
 
-const filterStatus = shallowRef()
-const filterDeadline = ref('')
-const search = ref('')
+const filterStatus = shallowRef();
+const filterDeadline = ref("");
+const search = ref("");
 
 function clearFilter() {
-  filterStatus.value = null
-  filterDeadline.value = ''
-  search.value = ''
+  filterStatus.value = null;
+  filterDeadline.value = "";
+  search.value = "";
 }
 
 async function loadSideTasks() {
-  isLoading.value = true
-  error.value = null
+  isLoading.value = true;
+  error.value = null;
 
   try {
-    incomingTasks.value = await tasks.fetchIncomingTasks()
-    noDeadlineTasks.value = await tasks.fetchNoDeadlineTasks()
-
-    // throw new Error('Uji Error State')
+    await tasks.refreshSideTasks();
   } catch (err) {
     error.value =
-      err instanceof Error ? err.message : 'Gagal memuat data dari Solid Pod.'
+      err instanceof Error ? err.message : "Gagal memuat data dari Solid Pod.";
   } finally {
-    isLoading.value = false
+    isLoading.value = false;
   }
 }
 
@@ -290,10 +288,13 @@ watch(
         query: search.value,
       }),
   ),
-)
+);
 
 onMounted(() => {
-  tasks.fetchTasks({})
-  loadSideTasks()
-})
+  tasks.fetchTasks({
+    cursor: tasks.cursor,
+    limit: 10,
+  });
+  loadSideTasks();
+});
 </script>

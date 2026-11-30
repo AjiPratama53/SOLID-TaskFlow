@@ -62,12 +62,14 @@
             <div class="flex flex-col">
               <h5>
                 Diposting oleh
-                <strong>{{ isOwner ? 'Anda' : proposer?.name }}</strong>
+                <strong>{{
+                  isOwner ? "Anda" : (proposer?.name ?? task.proposerId)
+                }}</strong>
               </h5>
               <h5>
                 {{ formatDate(task?.createdAt)
                 }}{{
-                  task?.editedAt ? `, Diedit ${formatDate(task?.editedAt)}` : ''
+                  task?.editedAt ? `, Diedit ${formatDate(task?.editedAt)}` : ""
                 }}
               </h5>
             </div>
@@ -89,7 +91,7 @@
             :task
             is-edit
             @close="isEditing = false"
-            :action="() => console.log('Edited')"
+            @created="loadTask"
           />
 
           <!-- Task field -->
@@ -123,7 +125,7 @@
             <p>{{ task?.description }}</p>
 
             <!-- Attachments -->
-            <AttachmentList :files :links />
+            <AttachmentList :files="task.files" :links="task.links" />
             <!-- <v-btn
                >file
                <InputFileDialog activator="parent" v-model="files" />
@@ -137,12 +139,12 @@
           <!-- Subtasks -->
           <div v-if="isExecutor" class="flex flex-col gap-2">
             <!-- Header -->
-            <div class="flex items-center justify-between">
+            <div class="flex items-end justify-between gap-4">
               <div class="flex items-center gap-1">
                 <v-icon icon="mdi-text" class="text-indigo-600" />
                 <h3>Daftar Subtugas</h3>
               </div>
-              <h5>{{ subTasks.getTasks.length }} Subtugas aktif</h5>
+              <h5>{{ task.subtasks.length }} Subtugas aktif</h5>
             </div>
 
             <!-- Subtask container -->
@@ -157,13 +159,19 @@
                 @click="isCreateSubtask = !isCreateSubtask"
               />
               <Card v-if="isCreateSubtask">
-                <InputTask @close="isCreateSubtask = false" />
+                <InputTask
+                  :parent-task-id="task.id"
+                  @close="isCreateSubtask = false"
+                  @created="loadTask"
+                />
               </Card>
 
               <!-- Subtask item -->
               <SubtaskItem
-                v-for="subtask in subTasks.getTasks"
+                v-for="subtask in task.subtasks"
+                :key="subtask.id"
                 v-bind="subtask"
+                @updated="loadTask"
               />
             </div>
           </div>
@@ -172,18 +180,41 @@
           <div v-if="isOwner" class="flex flex-col gap-2">
             <!-- Verify -->
             <v-btn
-              v-if="isOwner && task?.status === 'pending_approval'"
+              v-if="
+                task.userId &&
+                activeSubmission?.status === 'pending_approval' &&
+                task?.status === 'pending_approval'
+              "
               class="bg-yellow-600 text-yellow-50"
               elevation="0"
               prepend-icon="mdi-check-circle-outline"
-              @click="$router.push(`/submissions/${task.submissionId}`)"
+              @click="$router.push(`/submissions/${activeSubmission.id}`)"
               >Verifikasi</v-btn
             >
-            <div class="flex gap-2 w-full">
+
+            <!-- Review -->
+            <v-btn
+              v-if="
+                task.userId &&
+                activeSubmission?.status === 'accepted' &&
+                task?.status === 'completed'
+              "
+              class="bg-green-600 text-green-50"
+              elevation="0"
+              prepend-icon="mdi-file-document-check-outline"
+              @click="$router.push(`/submissions/${activeSubmission.id}`)"
+              >Review</v-btn
+            >
+
+            <div v-if="task && isOwner" class="flex gap-2 w-full">
               <!-- Cancel -->
               <v-btn
                 v-if="
-                  task?.status === 'proposed' || task?.status === 'in_progress'
+                  (task.status === 'proposed' ||
+                    task.status === 'in_progress') &&
+                  task.subtasks.every(
+                    (subtask) => subtask.status !== 'pending_approval',
+                  )
                 "
                 id="cancel-task"
                 class="flex flex-1 bg-red-200 text-red-800"
@@ -200,22 +231,27 @@
 
               <!-- Delegate -->
               <v-btn
-                v-if="task?.status === 'proposed'"
+                v-if="task && task.status === 'proposed'"
                 class="delegate flex flex-1 bg-gray-600 text-gray-50"
                 elevation="0"
                 prepend-icon="mdi-account-plus-outline"
                 >Delegasikan
-                <DelegateDialog />
+                <DelegateDialog :task-id="task.id" @updated="loadTask" />
               </v-btn>
 
               <!-- Altenate -->
               <v-btn
-                v-if="task?.status === 'in_progress'"
+                v-if="task && task.userId && task.status === 'in_progress'"
                 class="delegate flex flex-1 bg-indigo-600 text-indigo-50"
                 elevation="0"
                 prepend-icon="mdi-swap-horizontal"
                 >Alihkan
-                <DelegateDialog is-alternate />
+                <DelegateDialog
+                  :task-id="task.id"
+                  is-alternate
+                  :current-executor="users.getUser(task.userId)"
+                  @updated="loadTask"
+                />
               </v-btn>
             </div>
           </div>
@@ -226,8 +262,12 @@
     <!-- Submission panel -->
     <div class="flex flex-1 flex-col gap-4">
       <SubmissionPanel
+        :submissions="task?.submissions ?? []"
         @accept-task="handleAcceptTask"
+        @submit="handleSubmitSubmission"
+        @retry="loadTask"
         :task-status="task?.status ?? 'proposed'"
+        :error
         :is-loading
         :is-executor
       />
@@ -236,112 +276,192 @@
 </template>
 
 <script setup lang="ts">
-import AttachmentList from '@/components/AttachmentList.vue'
-import Card from '@/components/Card.vue'
-import CriticalDialog from '@/components/CriticalDialog.vue'
-import DelegateDialog from '@/components/DelegateDialog.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import ErrorState from '@/components/ErrorState.vue'
-import Header from '@/components/Header.vue'
-import InputFileDialog from '@/components/InputFileDialog.vue'
-import InputLinkDialog from '@/components/InputLinkDialog.vue'
-import InputTask from '@/components/InputTask.vue'
-import SubmissionPanel from '@/components/SubmissionPanel.vue'
-import SubtaskItem from '@/components/SubtaskItem.vue'
-import { taskStatusColor, taskStatusMessage, type Task } from '@/schemas/task'
-import type { User } from '@/schemas/user'
-import { api } from '@/services/api'
-import { useSessionStore } from '@/stores/session'
-import { useTasksStore } from '@/stores/tasks'
-import { useUsersStore } from '@/stores/users'
-import { formatDate } from '@/utils/formatDateTime'
-import { statusColorClasses } from '@/utils/statusColorClasses'
-import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import AttachmentList from "@/components/AttachmentList.vue";
+import Card from "@/components/Card.vue";
+import CriticalDialog from "@/components/CriticalDialog.vue";
+import DelegateDialog from "@/components/DelegateDialog.vue";
+import EmptyState from "@/components/EmptyState.vue";
+import ErrorState from "@/components/ErrorState.vue";
+import Header from "@/components/Header.vue";
+import InputFileDialog from "@/components/InputFileDialog.vue";
+import InputLinkDialog from "@/components/InputLinkDialog.vue";
+import InputTask from "@/components/InputTask.vue";
+import SubmissionPanel from "@/components/SubmissionPanel.vue";
+import SubtaskItem from "@/components/SubtaskItem.vue";
+import type { Submission, SubmissionItem } from "@/schemas/submission";
+import { taskStatusColor, taskStatusMessage, type Task } from "@/schemas/task";
+import type { User } from "@/schemas/user";
+import { api } from "@/services/api";
+import { sessionInfo } from "@/services/auth";
+import { useSubmissionsStore } from "@/stores/submissions";
+import { useTasksStore } from "@/stores/tasks";
+import { useUsersStore } from "@/stores/users";
+import { formatDate } from "@/utils/formatDateTime";
+import { statusColorClasses } from "@/utils/statusColorClasses";
+import { computed, onMounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
 
-const route = useRoute()
+const route = useRoute();
 const taskId = computed<string | undefined>(() => {
-  const raw: string | string[] | undefined = route.params.id
-  const value: string | undefined = Array.isArray(raw) ? raw[0] : raw
-  return value
-})
+  const raw: string | string[] | undefined = route.params.id;
+  const value: string | undefined = Array.isArray(raw) ? raw[0] : raw;
+  return value;
+});
 
-const isEditing = ref(false)
-const isCreateSubtask = ref(false)
+const isEditing = ref(false);
+const isCreateSubtask = ref(false);
 
-const error = ref<string | null>(null)
-const isLoading = ref(false)
-const subTasks = useTasksStore()
+const error = ref<string | null>(null);
+const isLoading = ref(false);
 
-const task = ref<Task | null>(null)
-const files = ref<File[]>([])
-const links = ref<string[]>([])
+const task = ref<Task | null>(null);
+const activeSubmission = ref<SubmissionItem | undefined>();
 
-const statusMessage = ref('')
+const statusMessage = ref("");
 const statusColor = ref<keyof typeof statusColorClasses>(
   taskStatusColor.proposed,
-)
-const statusClasses = ref(statusColorClasses[statusColor.value])
+);
+const statusClasses = ref(statusColorClasses[statusColor.value]);
 
-const session = useSessionStore()
-const users = useUsersStore()
+const users = useUsersStore();
+const tasks = useTasksStore();
+const submissions = useSubmissionsStore();
 
-const proposer = ref<User>()
-const isOwner = ref(false)
-const isExecutor = ref(false)
+const proposer = ref<User>();
+const isOwner = ref(false);
+const isExecutor = ref(false);
 
 async function loadTask() {
-  isLoading.value = true
-  error.value = null
+  if (!taskId.value) {
+    task.value = null;
+    return;
+  }
+
+  isLoading.value = true;
+  error.value = null;
 
   try {
-    // API call here
-    const data = await api.task.get({ id: taskId.value })
-    await subTasks.fetchTasks({})
+    const loadedTask = await api.task.getById(taskId.value);
+    task.value = loadedTask;
 
-    // throw new Error('Uji Error State')
+    if (!loadedTask) {
+      activeSubmission.value = undefined;
+      return;
+    }
 
-    // mock data
-    task.value = data[0]
-    // task.value = {
-    //   id: 'tsk_001',
-    //   userId: session.webId ?? '',
-    //   proposerId: 'usr_002',
-    //   createdAt: new Date(),
-    //   status: 'completed',
-    //   title: 'Testing',
-    //   description: 'blablabla',
-    //   deadline: new Date(),
-    // }
+    if (loadedTask.status === "pending_approval") {
+      activeSubmission.value = loadedTask.submissions.find(
+        (submission) => submission.status === "pending_approval",
+      );
+    } else if (loadedTask.status === "completed") {
+      activeSubmission.value = loadedTask.submissions.find(
+        (submission) => submission.status === "accepted",
+      );
+    } else {
+      activeSubmission.value = undefined;
+    }
 
-    proposer.value = users.getUser(task.value.proposerId)
-    isOwner.value = session.webId === task.value.proposerId
-    isExecutor.value = session.webId === task.value.userId
+    const currentWebId = sessionInfo().webId;
+    proposer.value = users.getUser(loadedTask.proposerId);
+    isOwner.value = currentWebId === loadedTask.proposerId;
+    isExecutor.value = currentWebId === loadedTask.userId;
 
-    statusMessage.value = taskStatusMessage[task.value?.status || 'proposed']
-    statusColor.value = taskStatusColor[task.value?.status || 'proposed']
-    statusClasses.value = statusColorClasses[statusColor.value]
+    statusMessage.value = taskStatusMessage[loadedTask.status || "proposed"];
+    statusColor.value = taskStatusColor[loadedTask.status || "proposed"];
+    statusClasses.value = statusColorClasses[statusColor.value];
   } catch (err) {
     error.value =
-      err instanceof Error ? err.message : 'Gagal memuat data dari Solid Pod.'
+      err instanceof Error ? err.message : "Gagal memuat data dari Solid Pod.";
   } finally {
-    isLoading.value = false
+    isLoading.value = false;
   }
 }
 
-function handleAcceptTask() {
-  alert('Penugasan diterima')
+async function handleSubmitSubmission(payload: {
+  files: File[];
+  links: URL[];
+}) {
+  if (!task.value) return;
+
+  const currentWebId = sessionInfo().webId;
+  const submitterId = task.value.userId ?? currentWebId;
+  if (!submitterId) {
+    error.value = "Sesi Solid tidak aktif.";
+    return;
+  }
+
+  error.value = null;
+  isLoading.value = true;
+
+  try {
+    const newSubmission: Submission = {
+      id: `sbm_${crypto.randomUUID()}`,
+      submitterId,
+      taskDeadline: task.value.deadline,
+      date: new Date(),
+      status: "pending_approval",
+      files: payload.files,
+      links: payload.links,
+    };
+
+    await submissions.postSubmission(task.value.id, newSubmission);
+    await loadTask();
+  } catch (err) {
+    error.value =
+      err instanceof Error
+        ? err.message
+        : "Gagal menyimpan pengumpulan ke Solid Pod.";
+    isLoading.value = false;
+  }
 }
 
-function handleCancelTask() {
-  alert('Penugasan dibatalkan')
+async function handleAcceptTask() {
+  if (!task.value) return;
+  const currentWebId = sessionInfo().webId;
+  if (!currentWebId) {
+    error.value = "Sesi Solid tidak aktif.";
+    return;
+  }
+
+  error.value = null;
+  isLoading.value = true;
+
+  try {
+    await tasks.delegateTask(task.value.id, currentWebId);
+    await loadTask();
+  } catch (err) {
+    error.value =
+      err instanceof Error
+        ? err.message
+        : "Gagal menerima penugasan di Solid Pod.";
+    isLoading.value = false;
+  }
 }
 
-// watch(taskId, async (id) => {
-//   const data = await api.task.get({ id: id })
+async function handleCancelTask() {
+  if (!task.value) return;
 
-//   task.value = data[0]
-// })
+  error.value = null;
+  isLoading.value = true;
 
-onMounted(() => loadTask())
+  try {
+    await tasks.cancelTask(task.value.id);
+    await task.value.subtasks.forEach(async (subtask) => {
+      await api.task.cancel(subtask.id);
+    });
+    await loadTask();
+  } catch (err) {
+    error.value =
+      err instanceof Error
+        ? err.message
+        : "Gagal membatalkan tugas di Solid Pod.";
+    isLoading.value = false;
+  }
+}
+
+watch(taskId, () => {
+  void loadTask();
+});
+
+onMounted(() => loadTask());
 </script>

@@ -28,13 +28,13 @@
 import {
   submissionStatusColor,
   submissionStatusIcon,
-  type Submission,
+  type SubmissionItem,
   submissionStatusMessage,
 } from '@/schemas/submission'
 import { formatDateTime } from '@/utils/formatDateTime'
 import { statusColorClasses } from '@/utils/statusColorClasses'
 
-const props = defineProps<Submission>()
+const props = defineProps<SubmissionItem>()
 
 const statusMessage = submissionStatusMessage[props.status]
 const statusColor = submissionStatusColor[props.status]

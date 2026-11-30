@@ -56,7 +56,10 @@
           <div class="flex justify-between items-start">
             <h5>
               Dikirim oleh
-              <strong>{{ users.getUser(submission.submitterId)?.name }}</strong>
+              <strong>{{
+                users.getUser(submission.submitterId)?.name ??
+                submission.submitterId
+              }}</strong>
             </h5>
 
             <!-- status -->
@@ -102,7 +105,7 @@
                   <v-icon icon="mdi-text" class="text-indigo-600" />
                   <h3>Daftar Lampiran</h3>
                 </div>
-                <h5>{{ files.length + links.length }} lampiran</h5>
+                <h5>{{ submission.files.length + submission.links.length }} lampiran</h5>
               </div>
               <!-- <v-btn
                  class="text-indigo-600"
@@ -114,9 +117,9 @@
 
             <!-- Attachment list -->
             <AttachmentList
-              v-if="files.length > 0 || links.length > 0"
-              :files
-              :links
+              v-if="submission.files.length > 0 || submission.links.length > 0"
+              :files="submission.files"
+              :links="submission.links"
               downloadable
             />
             <!-- <v-btn
@@ -163,7 +166,8 @@
               density="compact"
               hide-details="auto"
               class="w-full"
-              clearable
+              :clearable="submission.status === 'pending_approval'"
+              :readonly="submission.status !== 'pending_approval'"
               placeholder="Tulis catatan review atau instruksi revisi"
               variant="outlined"
               v-model="comment"
@@ -174,13 +178,18 @@
           </div>
 
           <!-- Actions -->
-          <div class="flex gap-2">
+          <div
+            v-if="submission.status === 'pending_approval'"
+            class="flex gap-2"
+          >
             <!-- Accept -->
             <v-btn
               id="accept-submission"
               prepend-icon="mdi-check-circle-outline"
               class="flex-1 bg-green-600 text-green-50"
               elevation="0"
+              :loading="isUpdating"
+              :disabled="isUpdating"
               >Terima</v-btn
             >
             <CriticalDialog
@@ -191,11 +200,13 @@
               inverse-action
             />
 
-            <!-- Cancel submission -->
+            <!-- Reject submission -->
             <v-btn
               prepend-icon="mdi-close-circle-outline"
               class="flex-1 bg-red-600 text-red-50"
               elevation="0"
+              :loading="isUpdating"
+              :disabled="isUpdating"
               >Tolak
               <CriticalDialog
                 text="Tolak pengumpulan?"
@@ -203,11 +214,6 @@
                 color="red"
               />
             </v-btn>
-            <!-- <DialogButton text="Batalkan Pengumpulan" bg-color="red-200" text-color="red-800" elevation="0" block>
-              <v-card elevation="0">
-                hello
-              </v-card>
-            </DialogButton> -->
           </div>
         </div>
       </Card>
@@ -230,10 +236,11 @@ import {
   type Submission,
 } from '@/schemas/submission'
 import { api } from '@/services/api'
+import { useSubmissionsStore } from '@/stores/submissions'
 import { useUsersStore } from '@/stores/users'
 import { formatDateTime } from '@/utils/formatDateTime'
 import { statusColorClasses } from '@/utils/statusColorClasses'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 const route = useRoute()
@@ -247,12 +254,12 @@ const submission = ref<Submission | null>(null)
 const error = ref<string | null>(null)
 const isInvalid = ref(false)
 const isLoading = ref(false)
+const isUpdating = ref(false)
 
-const files = ref<File[]>([])
-const links = ref<string[]>([])
 const comment = ref('')
 
 const users = useUsersStore()
+const submissionsStore = useSubmissionsStore()
 
 const statusMessage = ref('')
 const statusColor = ref<keyof typeof statusColorClasses>(
@@ -263,29 +270,29 @@ const statusClasses = ref(statusColorClasses[statusColor.value])
 const isLate = computed(
   () =>
     submission.value?.taskDeadline &&
-    submission.value.date > submission.value.taskDeadline,
+    new Date(submission.value.date) > new Date(submission.value.taskDeadline),
 )
 
 async function loadSubmission() {
+  if (!submissionId.value) {
+    submission.value = null
+    return
+  }
+
   isLoading.value = true
   error.value = null
 
   try {
-    // API call here
-    const data = await api.submission.get({ id: submissionId.value })
+    const loadedSubmission = await api.submission.getById(submissionId.value)
+    submission.value = loadedSubmission
 
-    // throw new Error('Uji Error State')
-    submission.value = data[0]
-    // {
-    //   id: 'sbm_001',
-    //   date: new Date(),
-    //   status: 'pending_approval',
-    // }
+    if (!loadedSubmission) return
 
+    comment.value = loadedSubmission.comment ?? ''
     statusMessage.value =
-      submissionStatusMessage[submission.value?.status || 'proposed']
+      submissionStatusMessage[loadedSubmission.status || 'pending_approval']
     statusColor.value =
-      submissionStatusColor[submission.value?.status || 'proposed']
+      submissionStatusColor[loadedSubmission.status || 'pending_approval']
     statusClasses.value = statusColorClasses[statusColor.value]
   } catch (err) {
     error.value =
@@ -295,23 +302,58 @@ async function loadSubmission() {
   }
 }
 
-function handleAccept() {
+async function handleAccept() {
+  if (!submission.value || isUpdating.value) return
   isInvalid.value = false
-  alert('Accepted')
+  error.value = null
+  isUpdating.value = true
 
-  comment.value = ''
+  try {
+    await submissionsStore.acceptSubmission(
+      submission.value.id,
+      comment.value.trim() || undefined,
+    )
+    await loadSubmission()
+  } catch (err) {
+    error.value =
+      err instanceof Error
+        ? err.message
+        : 'Gagal menerima pengumpulan di Solid Pod.'
+  } finally {
+    isUpdating.value = false
+  }
 }
 
-function handleReject() {
-  if (comment.value === '') {
+async function handleReject() {
+  if (!submission.value || isUpdating.value) return
+  if (comment.value.trim() === '') {
     isInvalid.value = true
     return
   }
 
-  alert('Rejected')
+  isInvalid.value = false
+  error.value = null
+  isUpdating.value = true
 
-  comment.value = ''
+  try {
+    await submissionsStore.rejectSubmission(
+      submission.value.id,
+      comment.value.trim(),
+    )
+    await loadSubmission()
+  } catch (err) {
+    error.value =
+      err instanceof Error
+        ? err.message
+        : 'Gagal menolak pengumpulan di Solid Pod.'
+  } finally {
+    isUpdating.value = false
+  }
 }
+
+watch(submissionId, () => {
+  void loadSubmission()
+})
 
 onMounted(() => loadSubmission())
 </script>

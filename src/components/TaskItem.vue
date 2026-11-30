@@ -6,12 +6,12 @@
         <h5>
           Diposting oleh
           <strong>{{
-            isOwner ? 'Anda' : users.getUser(proposerId)?.name
+            isOwner ? "Anda" : (users.getUser(proposerId)?.name ?? proposerId)
           }}</strong>
         </h5>
         <h5>
           {{ formatDate(createdAt)
-          }}{{ editedAt ? `, Diedit ${formatDate(editedAt)}` : '' }}
+          }}{{ editedAt ? `, Diedit ${formatDate(editedAt)}` : "" }}
         </h5>
       </div>
 
@@ -38,7 +38,7 @@
         <v-icon icon="mdi-clock-outline" />
         <p>
           Tenggat:
-          <strong>{{ deadline ? formatDateTime(deadline) : '--' }}</strong>
+          <strong>{{ deadline ? formatDateTime(deadline) : "--" }}</strong>
         </p>
       </div>
 
@@ -46,7 +46,7 @@
       <div v-if="isOwner" class="flex gap-1 items-center">
         <!-- colleagues -->
         <card
-          v-if="userId"
+          v-if="userId !== sessionInfo().webId && isOwner"
           :class="[
             'flex pl-1 pr-4 py-1 rounded-4xl',
             statusClasses.background200,
@@ -67,39 +67,51 @@
           elevation="0"
           rounded
           >Delegasikan
-          <DelegateDialog />
+          <DelegateDialog :task-id="props.id" />
         </v-btn>
 
         <!-- Alternate -->
         <v-btn
-          v-if="props.status === 'in_progress'"
+          v-if="userId && props.status === 'in_progress'"
           prepend-icon="mdi-swap-horizontal"
           class="bg-indigo-600 text-indigo-50"
           elevation="0"
           rounded
           >Alihkan
-          <DelegateDialog is-alternate />
+          <DelegateDialog
+            :task-id="props.id"
+            is-alternate
+            :current-executor="users.getUser(userId)"
+          />
         </v-btn>
 
         <!-- Verify -->
         <v-btn
-          v-if="props.status === 'pending_approval'"
+          v-if="
+            userId &&
+            activeSubmission?.status === 'pending_approval' &&
+            props.status === 'pending_approval'
+          "
           prepend-icon="mdi-check-circle-outline"
           class="bg-yellow-600 text-yellow-50"
           elevation="0"
           rounded
-          @click="$router.push(`/submissions/${submissionId}`)"
+          @click="$router.push(`/submissions/${activeSubmission.id}`)"
           >Verifikasi
         </v-btn>
 
         <!-- Review -->
         <v-btn
-          v-if="props.status === 'completed'"
+          v-if="
+            userId &&
+            activeSubmission?.status === 'accepted' &&
+            props.status === 'completed'
+          "
           prepend-icon="mdi-file-document-check-outline"
           class="bg-green-600 text-green-50"
           elevation="0"
           rounded
-          @click="$router.push(`/submissions/${submissionId}`)"
+          @click="$router.push(`/submissions/${activeSubmission.id}`)"
           >Review
         </v-btn>
       </div>
@@ -111,24 +123,24 @@
 import {
   taskStatusColor,
   taskStatusMessage,
-  type Task,
-} from '@/schemas/task.ts'
-import { statusColorClasses } from '@/utils/statusColorClasses'
-import Card from './Card.vue'
-import { formatDate, formatDateTime } from '@/utils/formatDateTime.ts'
-import UserItem from './UserItem.vue'
-import DelegateDialog from './DelegateDialog.vue'
-import { useSessionStore } from '@/stores/session.ts'
-import { useUsersStore } from '@/stores/users.ts'
+  type TaskItem,
+} from "@/schemas/task.ts";
+import { statusColorClasses } from "@/utils/statusColorClasses";
+import Card from "./Card.vue";
+import { formatDate, formatDateTime } from "@/utils/formatDateTime.ts";
+import UserItem from "./UserItem.vue";
+import DelegateDialog from "./DelegateDialog.vue";
+import { sessionInfo } from "@/services/auth";
+import { useUsersStore } from "@/stores/users.ts";
+import { computed } from "vue";
 
-const props = defineProps<Task>()
+const props = defineProps<TaskItem>();
 
-const session = useSessionStore()
-const users = useUsersStore()
+const users = useUsersStore();
 
-const isOwner = props.proposerId === session.webId
+const isOwner = computed(() => props.proposerId === sessionInfo().webId);
 
-const statusMessage = taskStatusMessage[props.status]
-const statusColor = taskStatusColor[props.status]
-const statusClasses = statusColorClasses[statusColor]
+const statusMessage = computed(() => taskStatusMessage[props.status]);
+const statusColor = computed(() => taskStatusColor[props.status]);
+const statusClasses = computed(() => statusColorClasses[statusColor.value]);
 </script>
