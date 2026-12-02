@@ -287,6 +287,7 @@ watch(
           : null,
         query: search.value,
       }),
+    1000,
   ),
 );
 
