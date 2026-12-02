@@ -1,7 +1,7 @@
 <template>
   <v-card class="flex flex-col w-full gap-2 p-4 bg-indigo-100" elevation="0">
     <!-- header -->
-    <div class="flex items-center justify-between">
+    <div class="flex items-center justify-between gap-8">
       <div class="flex gap-1 items-center">
         <a
           class="self-start cursor-pointer"
@@ -22,7 +22,7 @@
     </div>
 
     <!-- body -->
-    <div class="flex items-end justify-between">
+    <div class="flex items-end justify-between gap-8">
       <!-- deadline -->
       <div class="flex gap-1 items-center">
         <v-icon icon="mdi-clock-outline" size="small" />

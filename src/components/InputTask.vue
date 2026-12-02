@@ -36,7 +36,7 @@
     </v-alert>
 
     <!-- Actions -->
-    <div class="flex w-full items-end justify-between">
+    <div class="flex w-full items-end justify-between gap-8">
       <div class="flex gap-1">
         <v-icon-btn
           id="file-upload"

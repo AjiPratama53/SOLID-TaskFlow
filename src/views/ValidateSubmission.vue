@@ -29,7 +29,7 @@
 
         <!-- Submission - loading -->
         <div v-else-if="isLoading" class="flex flex-col w-full">
-          <div class="flex justify-between items-start">
+          <div class="flex justify-between gap-8 items-start">
             <v-skeleton-loader class="bg-transparent m-0 w-1/5" type="text" />
             <v-skeleton-loader
               class="bg-transparent m-0 w-1/5"
@@ -53,7 +53,7 @@
         <!-- Submission - content -->
         <div v-else class="flex flex-col gap-4">
           <!-- Header -->
-          <div class="flex justify-between items-start">
+          <div class="flex justify-between gap-8 items-start">
             <h5>
               Dikirim oleh
               <strong>{{
@@ -101,7 +101,7 @@
           <!-- Attachments -->
           <div class="flex flex-col gap-2">
             <!-- Header -->
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between gap-8">
               <div class="flex flex-col">
                 <div class="flex items-center gap-1">
                   <v-icon icon="mdi-text" class="text-indigo-600" />

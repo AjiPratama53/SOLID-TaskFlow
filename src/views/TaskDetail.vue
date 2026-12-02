@@ -30,7 +30,7 @@
 
         <!-- Task - Loading -->
         <div v-else-if="isLoading" class="flex flex-col w-full">
-          <div class="flex justify-between items-start">
+          <div class="flex justify-between gap-8 items-start">
             <v-skeleton-loader
               class="bg-transparent m-0 w-1/5"
               type="sentences"
@@ -58,7 +58,7 @@
         <!-- Task - content -->
         <div v-else class="flex flex-col gap-4">
           <!-- Task header -->
-          <div class="flex justify-between items-start">
+          <div class="flex justify-between gap-8 items-start">
             <div class="flex flex-col">
               <h5>
                 Diposting oleh

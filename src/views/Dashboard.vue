@@ -82,7 +82,7 @@
         <!-- Tasks - loading -->
         <Card v-else-if="tasks.isLoading" v-for="item in 3">
           <div class="flex flex-col w-full">
-            <div class="flex justify-between items-start">
+            <div class="flex justify-between gap-8 items-start">
               <v-skeleton-loader
                 class="bg-transparent m-0 w-1/5"
                 type="sentences"
@@ -138,7 +138,7 @@
         <div v-else class="flex flex-col gap-6">
           <!-- Incoming tasks -->
           <div class="flex flex-col gap-4">
-            <div class="flex justify-between items-start">
+            <div class="flex justify-between gap-8 items-start">
               <h3>Mendatang</h3>
               <div
                 class="flex px-2 py-0.5 rounded-2xl gap-1 bg-amber-200 text-amber-800 text-sm"
@@ -181,7 +181,7 @@
 
           <!-- No deadline tasks -->
           <div class="flex flex-col gap-4">
-            <div class="flex justify-between items-start">
+            <div class="flex justify-between gap-8 items-start">
               <h3>Tanpa Batas Waktu</h3>
               <div
                 class="flex px-2 py-0.5 rounded-2xl gap-1 bg-amber-200 text-amber-800 text-sm"

@@ -1,7 +1,7 @@
 <template>
   <Card :class="['flex flex-col gap-2 border-l-6', statusClasses.border600]">
     <!-- Task header -->
-    <div class="flex justify-between items-start">
+    <div class="flex justify-between gap-8 items-start">
       <div class="flex flex-col">
         <h5>
           Diposting oleh
